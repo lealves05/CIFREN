@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import HelpAssistant from './HelpAssistant.jsx';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ChevronDown, LogOut, UserRound, Building2, Check, MoreHorizontal, Clock, Repeat, Send, Map as MapIcon, LifeBuoy, Bot } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -258,6 +259,7 @@ export default function Layout() {
           <Outlet />
         </main>
       </div>
+      <HelpAssistant />
 
       <nav aria-label="Menu rápido" className="pb-safe fixed inset-x-0 bottom-0 z-30 border-t border-line bg-surface md:hidden">
         <ul className="flex">
