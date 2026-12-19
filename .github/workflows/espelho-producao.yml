@@ -1,0 +1,32 @@
+name: Espelho producao ⇄ cloudflare (transição)
+# TRANSIÇÃO do nome da branch de produção: "cloudflare" → "producao".
+# Enquanto o PC, a VPS e os scripts não trocam todos de nome, as duas branches ficam IGUAIS:
+# tudo o que entra numa é copiado para a outra (só avanço normal; se divergirem, este passo falha e nada é sobrescrito).
+# Quando tudo estiver usando "producao" (e aprovado), este arquivo e a branch "cloudflare" serão apagados.
+on:
+  push:
+    branches: [producao, cloudflare]
+permissions:
+  contents: write
+concurrency:
+  group: espelho-producao
+  cancel-in-progress: false
+jobs:
+  espelho:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - name: Copiar o mesmo commit para a outra branch
+        run: |
+          origem="${GITHUB_REF_NAME}"
+          if [ "$origem" = producao ]; then destino=cloudflare; else destino=producao; fi
+          if git ls-remote --exit-code --heads origin "$destino" >/dev/null; then
+            atual=$(git rev-parse "origin/$destino")
+            if [ "$atual" = "$GITHUB_SHA" ]; then echo "$destino já está em ${GITHUB_SHA::7}"; exit 0; fi
+            if ! git merge-base --is-ancestor "$atual" "$GITHUB_SHA"; then
+              echo "::error::$destino (${atual::7}) tem commits que $origem não tem. Nada foi sobrescrito: junte as duas antes."; exit 1
+            fi
+          fi
+          git push origin "${GITHUB_SHA}:refs/heads/${destino}"
+          echo "$destino ← ${GITHUB_SHA::7} (de $origem)"

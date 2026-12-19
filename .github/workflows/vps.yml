@@ -1,11 +1,11 @@
-name: Testes + backup (branch cloudflare)
+name: Testes + backup (branch producao)
 
-# O CIFREN roda só na VPS (GitHub + VPS): a VPS se atualiza sozinha pela branch "cloudflare".
+# O CIFREN roda só na VPS (GitHub + VPS): a VPS se atualiza sozinha pela branch "producao".
 # Aqui: 1) testes da API num PostgreSQL com papel sem superusuário (a RLS vale como na VPS) e build do site;
 #       2) backup da versão (zip + SHA-256) guardado como Release permanente backup/CIFREN_vNNN_...
 on:
   push:
-    branches: [cloudflare]
+    branches: [producao, cloudflare]
   workflow_dispatch:
 
 permissions:
@@ -59,7 +59,7 @@ jobs:
           gh release list --limit 1000 --json tagName -q '.[].tagName' 2>/dev/null | grep -o '^backup/CIFREN_v[0-9]*' | sed 's/.*_v//' | sort -n | tail -1 > /tmp/ultima || true
           ULT=$(cat /tmp/ultima 2>/dev/null || echo 0); ULT=${ULT:-0}
           i=1; while [ "$i" -le "$ULT" ]; do touch "backups/CIFREN_v$(printf '%03d' "$i")_marcador.zip"; i=$((i+1)); done
-          node backup-sistema.mjs --sistema CIFREN --repo . --ref cloudflare --destino backups
+          node backup-sistema.mjs --sistema CIFREN --repo . --ref ${{ github.ref_name }} --destino backups
           rm -f backups/*_marcador.zip
           ARQ=$(ls backups/CIFREN_v*.zip | head -1)
           echo "arquivo=$(basename "$ARQ")" >> "$GITHUB_OUTPUT"
