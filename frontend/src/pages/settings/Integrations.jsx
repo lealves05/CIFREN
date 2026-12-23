@@ -48,7 +48,7 @@ function ConnectModal({ sys, onClose, onDone }) {
     make();
   }, [sys]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!sys) return null;
-  const isRusten = sys.system === 'rusten';
+  const where = sys.system === 'apolven' ? 'Seguradoras e Integrações › CIFREN' : 'Configurações › Integrações';
   return (
     <Modal open={!!sys} onClose={() => { onClose(); onDone?.(); }} title={`Conectar ao ${sys.name}`} size="lg"
       subtitle={sys.connected ? (sys.per_company && companies.length > 1 ? 'Uma conexão para cada empresa.' : 'Gerar um novo código encerra a conexão anterior.') : 'Leva menos de 1 minuto.'}
@@ -58,15 +58,15 @@ function ConnectModal({ sys, onClose, onDone }) {
         <ol className="space-y-5">
           <li>
             <div className="mb-2 font-semibold">1. Abra o {sys.name} já conectando</div>
-            {isRusten ? (
+            {res.connect_url ? (
               <>
                 <a className="btn-cta" href={res.connect_url} target="_blank" rel="noopener noreferrer"><ExternalLink className="h-4 w-4" aria-hidden="true" /> Abrir o {sys.name} e conectar</a>
                 <p className="mt-2 text-sm text-ink-soft">Entre no {sys.name} (se pedir) e confirme em <strong>Conectar</strong>. Pronto.</p>
               </>
-            ) : <p className="text-sm text-ink-soft">O {sys.name} ainda não tem a tela de conexão com 1 clique (chega em breve). Por enquanto, entregue o código abaixo para quem for configurar a integração.</p>}
+            ) : <p className="text-sm text-ink-soft">O {sys.name} só consulta os indicadores. Entregue o código abaixo para quem for configurar.</p>}
           </li>
           <li>
-            <div className="mb-2 font-semibold">{isRusten ? '2. Ou copie o código e cole no RUSTEN (Configurações › CIFREN)' : '2. Código de conexão'}</div>
+            <div className="mb-2 font-semibold">{res.connect_url ? `2. Ou copie o código e cole no ${sys.name} (${where})` : '2. Código de conexão'}</div>
             <CopyBox text={res.code} />
             <p className="mt-2 text-xs text-ink-faint">O código aparece só agora. Ele já leva o endereço e a chave: ninguém precisa digitar nada. Se perder, gere outro aqui.</p>
           </li>
@@ -102,6 +102,23 @@ function RustenOptions({ sys, onSaved }) {
   );
 }
 
+/** Conta do CIFREN que recebe o dinheiro registrado no outro sistema. */
+function AccountOption({ sys, connection, onSaved }) {
+  const { toast } = useUI(); const [accounts, setAccounts] = useState(null); const [v, setV] = useState(connection.account_id || ''); const [saving, setSaving] = useState(false);
+  useEffect(() => { loadRefs(['accounts']).then((r) => setAccounts(r.accounts.filter((a) => a.active !== false && (!connection.company_id || a.company_id === connection.company_id)))); }, [connection.company_id]);
+  const save = async (id) => {
+    setV(id); setSaving(true);
+    try { await api.put(`/integrations/${connection.key_id}/settings`, { account_id: id || null }); toast('Conta salva. Vale para os próximos lançamentos.'); onSaved?.(); }
+    catch (e) { toast(errorMessage(e), 'error'); setV(connection.account_id || ''); } finally { setSaving(false); }
+  };
+  return (
+    <Select label={`O dinheiro do ${sys.name} entra na conta`} value={v} disabled={saving || !accounts} onChange={(e) => save(e.target.value)} hint="Use a conta criada sozinha para não misturar com o extrato do banco.">
+      <option value="">{sys.name} (movimento), criada sozinha</option>
+      {(accounts || []).filter((a) => a.name !== `${sys.name} (movimento)`).map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+    </Select>
+  );
+}
+
 function SystemCard({ sys, onConnect, onDisconnect, onChanged }) {
   const { companies } = useAuth(); const many = sys.per_company && companies.length > 1; const coName = (id) => (id ? companies.find((c) => c.id === id)?.name || 'Empresa arquivada' : 'Todas (pelo CNPJ enviado)');
   const [open, setOpen] = useState(false);
@@ -112,7 +129,7 @@ function SystemCard({ sys, onConnect, onDisconnect, onChanged }) {
         <div className="min-w-0">
           <div className="flex items-center gap-2"><span className="text-base font-semibold">{sys.name}</span>
             <Badge tone={sys.connected ? 'positive' : 'neutral'}>{sys.connected ? 'Conectado' : 'Não conectado'}</Badge></div>
-          <div className="text-xs text-ink-faint">{ABOUT[sys.system]}{sys.system !== 'rusten' && ' · conexão com 1 clique em breve'}</div>
+          <div className="text-xs text-ink-faint">{ABOUT[sys.system]}</div>
         </div>
         <div className="flex flex-wrap gap-2">
           {many ? <button type="button" className="btn-outline btn-sm" onClick={() => onConnect(sys)}><Link2 className="h-3.5 w-3.5" aria-hidden="true" /> Conectar uma empresa</button> : sys.connected ? (
@@ -121,7 +138,7 @@ function SystemCard({ sys, onConnect, onDisconnect, onChanged }) {
               <button type="button" className="btn-outline btn-sm" onClick={() => onConnect(sys)}><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Novo código</button>
               <button type="button" className="btn-ghost btn-sm text-danger" onClick={() => onDisconnect(sys)}><Unplug className="h-3.5 w-3.5" aria-hidden="true" /> Desconectar</button>
             </>
-          ) : sys.system === 'rusten'
+          ) : sys.system !== 'cerebro'
             ? <button type="button" className="btn-primary btn-sm" onClick={() => onConnect(sys)}><Link2 className="h-3.5 w-3.5" aria-hidden="true" /> Conectar</button>
             : <button type="button" className="btn-outline btn-sm" onClick={() => onConnect(sys)}><Link2 className="h-3.5 w-3.5" aria-hidden="true" /> Gerar código</button>}
         </div>
@@ -135,6 +152,8 @@ function SystemCard({ sys, onConnect, onDisconnect, onChanged }) {
         </div>
       )}
       {open && sys.system === 'rusten' && <RustenOptions sys={sys} onSaved={onChanged} />}
+      {sys.per_company && sys.connections.length > 0 && <details className="mt-3 border-t border-line pt-3 text-sm"><summary className="cursor-pointer text-ink-soft">Opções</summary>
+        <div className="mt-3 space-y-3">{sys.connections.map((k) => <div key={k.key_id}>{many && <p className="mb-1 font-medium">{coName(k.company_id)}</p>}<AccountOption sys={sys} connection={k} onSaved={onChanged} /></div>)}</div></details>}
     </li>
   );
 }
@@ -153,7 +172,7 @@ export default function Integrations() {
     <div>
       <PageHeader title="Integrações LORLER" icon={Plug} subtitle="Ligue os sistemas LORLER ao CIFREN com um clique." />
       <Notice className="mb-4" title="Como funciona">
-        Clique em <strong>Conectar</strong> no sistema, depois em <strong>Abrir e conectar</strong> e confirme lá. Os dados passam a vir sozinhos.
+        Clique em <strong>Conectar</strong> no sistema, depois em <strong>Abrir e conectar</strong> e confirme lá. Vendas, recebimentos e despesas passam a vir sozinhos.
         No RUSTEN, marque o cliente como <strong>Associado</strong>: ele aparece em Associados e mensalidades com o fiado e o crédito dele.
       </Notice>
       {loading && !data ? <Loading /> : error ? <ErrorState error={error} onRetry={reload} className="card" /> : (
@@ -164,7 +183,7 @@ export default function Integrations() {
       <details className="mt-6 text-sm">
         <summary className="cursor-pointer text-ink-soft">Para desenvolvedores: endereço da API de integração</summary>
         <p className="mt-2 break-all font-mono text-xs text-ink-faint">{data?.endpoint}</p>
-        <p className="mt-1 text-xs text-ink-faint">Contrato: movimentos (POST /movements), indicadores (GET /indicators) e, para o RUSTEN, /hello, /members, /account e /payments.</p>
+        <p className="mt-1 text-xs text-ink-faint">Contrato: teste (GET /hello), movimentos (POST /movements), indicadores (GET /indicators) e, para o RUSTEN, /members, /account e /payments.</p>
       </details>
       <ConnectModal sys={connecting} onClose={() => setConnecting(null)} onDone={reload} />
     </div>
