@@ -28,34 +28,37 @@
   --warn-soft: 255 243 226;
   --radius: 14px;
   --row: 2.5rem;
+  --chart-1: 0 146 146;
+  --chart-2: 213 111 18;
   color-scheme: light;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: 7 14 25;
-    --surface: 13 24 40;
-    --muted: 21 35 55;
-    --line: 36 53 77;
-    --ink: 233 238 245;
-    --ink-soft: 185 195 210;
-    --ink-faint: 150 162 180;
-    --primary: 20 163 163;
-    --primary-fg: 5 18 33;
-    --brand: 5 15 28;
-    --brand-fg: 233 238 245;
-    --brand-soft: 20 38 62;
-    --accent: 32 184 184;
-    --accent-fg: 5 18 33;
-    --cta: 245 154 64;
-    --cta-fg: 5 18 33;
-    --positive: 64 205 205;
-    --danger: 248 113 113;
-    --danger-soft: 64 22 26;
-    --warn: 251 191 36;
-    --warn-soft: 58 42 10;
-    color-scheme: dark;
-  }
+/* Tema escuro: src/lib/theme.js grava data-theme no <html> (escolha da pessoa ou a do aparelho). */
+:root[data-theme="dark"] {
+  --bg: 7 14 25;
+  --surface: 13 24 40;
+  --muted: 21 35 55;
+  --line: 36 53 77;
+  --ink: 233 238 245;
+  --ink-soft: 185 195 210;
+  --ink-faint: 150 162 180;
+  --primary: 20 163 163;
+  --primary-fg: 5 18 33;
+  --brand: 5 15 28;
+  --brand-fg: 233 238 245;
+  --brand-soft: 20 38 62;
+  --accent: 32 184 184;
+  --accent-fg: 5 18 33;
+  --cta: 245 154 64;
+  --cta-fg: 5 18 33;
+  --positive: 64 205 205;
+  --danger: 248 113 113;
+  --danger-soft: 64 22 26;
+  --warn: 251 191 36;
+  --warn-soft: 58 42 10;
+  --chart-1: 26 165 165;
+  --chart-2: 217 130 43;
+  color-scheme: dark;
 }
 
 html, body, #root { min-height: 100%; }
@@ -114,3 +117,10 @@ a { @apply focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ac
 }
 
 .pb-safe { padding-bottom: env(safe-area-inset-bottom); }
+
+/* Impressão dos demonstrativos: só o conteúdo, sempre em tema claro (o componente troca o tema antes de imprimir). */
+@media print {
+  aside, header, nav, .no-print { display: none !important; }
+  main { padding: 0 !important; max-width: none !important; }
+  .card { box-shadow: none; break-inside: avoid; }
+}

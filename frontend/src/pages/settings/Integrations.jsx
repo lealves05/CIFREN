@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plug, Copy, Check, Link2, Unplug, ExternalLink, Settings2, RefreshCw, ChevronDown } from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
 import { useUI } from '../../context/UIContext';
 import { api, errorMessage } from '../../lib/api';
 import { useAsync } from '../../lib/useAsync';
@@ -14,6 +15,7 @@ const ABOUT = {
   torven: 'Assistência técnica e oficinas',
   orbi: 'Salões e barbearias',
   apolven: 'Corretoras de seguros',
+  anibi: 'Pet shops e clínicas veterinárias',
   cerebro: 'Central de decisões',
 };
 const ago = (d) => {
@@ -36,20 +38,23 @@ function CopyBox({ text }) {
 /** Janela de conexão: um clique abre o outro sistema já conectando; ou copia o código. */
 function ConnectModal({ sys, onClose, onDone }) {
   const [res, setRes] = useState(null); const [err, setErr] = useState('');
-  const asked = useRef(null);
+  const asked = useRef(null); const { companies, companyId } = useAuth(); const [co, setCo] = useState('');
+  const choose = sys?.per_company && companies.length > 1; // cada empresa pode ter o próprio sistema
+  useEffect(() => { asked.current = null; setRes(null); setErr(''); setCo(companyId || ''); }, [sys]); // eslint-disable-line react-hooks/exhaustive-deps
+  const make = () => { setErr(''); api.post('/integrations/connect', { system: sys.system, ...(choose ? { company_id: co } : {}) }).then(setRes).catch((e) => setErr(errorMessage(e))); };
   useEffect(() => {
-    if (!sys || asked.current === sys) return; // um código por abertura (o modo de desenvolvimento roda o efeito duas vezes)
+    if (!sys || choose || asked.current === sys) return; // um código por abertura (o modo de desenvolvimento roda o efeito duas vezes)
     asked.current = sys;
-    setRes(null); setErr('');
-    api.post('/integrations/connect', { system: sys.system }).then(setRes).catch((e) => setErr(errorMessage(e)));
-  }, [sys]);
+    make();
+  }, [sys]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!sys) return null;
   const isRusten = sys.system === 'rusten';
   return (
     <Modal open={!!sys} onClose={() => { onClose(); onDone?.(); }} title={`Conectar ao ${sys.name}`} size="lg"
-      subtitle={sys.connected ? 'Gerar um novo código encerra a conexão anterior.' : 'Leva menos de 1 minuto.'}
+      subtitle={sys.connected ? (sys.per_company && companies.length > 1 ? 'Uma conexão para cada empresa.' : 'Gerar um novo código encerra a conexão anterior.') : 'Leva menos de 1 minuto.'}
       footer={<button type="button" className="btn-primary" onClick={() => { onClose(); onDone?.(); }}>Pronto</button>}>
-      {err ? <InlineError error={err} /> : !res ? <Loading /> : (
+      {choose && !res && <div className="mb-3 space-y-3"><Select label={`De qual empresa é este ${sys.name}?`} value={co} onChange={(e) => setCo(e.target.value)} hint="O que ele enviar entra só nesta empresa. Se ela já tinha uma conexão, a antiga é encerrada."><option value="">Escolha a empresa</option>{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</Select><button type="button" className="btn-cta" disabled={!co} onClick={make}>Gerar o código</button></div>}
+      {err ? <InlineError error={err} /> : !res ? (choose ? null : <Loading />) : (
         <ol className="space-y-5">
           <li>
             <div className="mb-2 font-semibold">1. Abra o {sys.name} já conectando</div>
@@ -98,6 +103,7 @@ function RustenOptions({ sys, onSaved }) {
 }
 
 function SystemCard({ sys, onConnect, onDisconnect, onChanged }) {
+  const { companies } = useAuth(); const many = sys.per_company && companies.length > 1; const coName = (id) => (id ? companies.find((c) => c.id === id)?.name || 'Empresa arquivada' : 'Todas (pelo CNPJ enviado)');
   const [open, setOpen] = useState(false);
   const s = sys.stats;
   return (
@@ -109,7 +115,7 @@ function SystemCard({ sys, onConnect, onDisconnect, onChanged }) {
           <div className="text-xs text-ink-faint">{ABOUT[sys.system]}{sys.system !== 'rusten' && ' · conexão com 1 clique em breve'}</div>
         </div>
         <div className="flex flex-wrap gap-2">
-          {sys.connected ? (
+          {many ? <button type="button" className="btn-outline btn-sm" onClick={() => onConnect(sys)}><Link2 className="h-3.5 w-3.5" aria-hidden="true" /> Conectar uma empresa</button> : sys.connected ? (
             <>
               {sys.system === 'rusten' && <button type="button" className="btn-outline btn-sm" onClick={() => setOpen((x) => !x)} aria-expanded={open}><Settings2 className="h-3.5 w-3.5" aria-hidden="true" /> Opções <ChevronDown className={cx('h-3.5 w-3.5 transition', open && 'rotate-180')} aria-hidden="true" /></button>}
               <button type="button" className="btn-outline btn-sm" onClick={() => onConnect(sys)}><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Novo código</button>
@@ -121,7 +127,8 @@ function SystemCard({ sys, onConnect, onDisconnect, onChanged }) {
         </div>
       </div>
       <ul className="mt-3 space-y-1 text-sm text-ink-soft">{sys.features.map((x) => <li key={x}>• {x}</li>)}</ul>
-      {sys.connected && (
+      {many && sys.connections.length > 0 && <ul className="mt-3 divide-y divide-line border-t border-line">{sys.connections.map((k) => <li key={k.key_id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm"><span><strong className="font-medium">{coName(k.company_id)}</strong><span className="block text-xs text-ink-faint">Última conversa: {ago(k.last_used_at)}</span></span><button type="button" className="btn-ghost btn-sm text-danger" onClick={() => onDisconnect({ ...sys, key_id: k.key_id, name: `${sys.name} (${coName(k.company_id)})` })}><Unplug className="h-3.5 w-3.5" aria-hidden="true" /> Desconectar</button></li>)}</ul>}
+      {sys.connected && !many && (
         <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-ink-faint">
           <span>Última conversa: {ago(sys.last_used_at)}</span>
           {s && <><span>{s.members} associado(s) do RUSTEN</span><span>{s.entries} lançamento(s) de conta</span><span>Fiado em aberto: {money(s.fiado_open)}</span></>}

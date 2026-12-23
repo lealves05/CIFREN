@@ -4,7 +4,8 @@ import { z } from 'zod';
 import nodemailer from 'nodemailer';
 import { orgTx, q } from '../db.js';
 import { HttpError, parse, uuidParam, today, addInterval } from '../util.js';
-import { need } from '../auth.js';
+import { need, can, needAllCompanies } from '../auth.js';
+import { taxContext } from '../lib/accountant.js';
 import { audit } from '../audit.js';
 import { seal, unseal } from '../secrets.js';
 import { AI_MODELS, aiSettings, usedThisMonth, saveAiSettings, askClaude, firstJson, wrapData } from '../lib/ai.js';
@@ -22,7 +23,7 @@ ai.get('/settings', need('ia.configurar'), async (req, res) => {
     return { enabled: s.enabled, model: s.model, models: AI_MODELS, key_set: !!s.key_sealed, monthly_limit: s.monthly_limit, used_this_month: await usedThisMonth(db), provider: 'Anthropic (Claude)' };
   }));
 });
-ai.put('/settings', need('ia.configurar'), async (req, res) => {
+ai.put('/settings', need('ia.configurar'), needAllCompanies, async (req, res) => {
   const d = parse(z.object({ enabled: z.boolean().optional(), model: z.enum(AI_MODELS.map((m) => m.id)).optional(),
     api_key: z.string().trim().max(300).refine((v) => v === '' || /^sk-ant-[\w-]{20,}$/.test(v), 'chave da Anthropic inválida (começa com sk-ant-)').optional(),
     monthly_limit: z.coerce.number().int().min(0).max(100000).optional() }), req.body);
@@ -52,11 +53,12 @@ ai.post('/ask', need('ia.usar'), async (req, res) => {
   const d = parse(z.object({ question: z.string().trim().min(3, 'escreva a pergunta').max(600) }), req.body);
   const out = await orgTx(req.orgId, async (db) => {
     const ctx = await financialContext(db, req.companyScope);
+    if (can(req, 'contador.visualizar') || can(req, 'contador.gerenciar')) ctx.impostos = await taxContext(db, req.companyScope); // só para quem vê o Contador
     const answer = await askClaude(db, req.user.id, 'financeiro', { maxTokens: 900,
-      system: 'Você é o Agente Financeiro do CIFREN. Responda à pergunta do usuário usando SOMENTE os números dos dados. Seja direto, use R$ no formato brasileiro e diga a conta que fez. Se os dados não bastarem, diga o que falta. Não dê recomendação de investimento.',
+      system: 'Você é o Agente Financeiro do CIFREN. Responda à pergunta do usuário usando SOMENTE os números dos dados. Seja direto, use R$ no formato brasileiro e diga a conta que fez. Se os dados não bastarem, diga o que falta. Em impostos, use só os valores e prazos dos dados, lembre que a decisão final é do contador responsável e nunca invente regra ou alíquota. Não dê recomendação de investimento.',
       content: `${wrapData(ctx)}\n\nPergunta do usuário: ${d.question}` });
     await audit(db, { actor: actor(req), req, action: 'ia.pergunta', entity: 'ai', summary: d.question.slice(0, 120) });
-    return { answer, sources: SOURCES(ctx), period: { from: addInterval(ctx.hoje, 'mensal', -3), to: ctx.contas_em_aberto_ate } };
+    return { answer, sources: [...SOURCES(ctx), ...(ctx.impostos?.length ? ['Perfil fiscal e guias do Contador'] : [])], period: { from: addInterval(ctx.hoje, 'mensal', -3), to: ctx.contas_em_aberto_ate } };
   });
   res.json(out);
 });
@@ -118,11 +120,11 @@ export async function sendMail(orgId, { to, subject, text }) {
   const t = nodemailer.createTransport({ host: c.host, port: c.port, secure: !!c.secure, auth: c.user ? { user: c.user, pass: c.password } : undefined, connectionTimeout: 15000, greetingTimeout: 10000 });
   await t.sendMail({ from: c.from, to, subject, text });
 }
-notifications.get('/email-settings', need('notificacoes.configurar'), async (req, res) => {
+notifications.get('/email-settings', need('notificacoes.configurar'), needAllCompanies, async (req, res) => {
   const c = await smtpConfig(req.orgId);
   res.json(c ? { host: c.host, port: c.port, user: c.user, from: c.from, secure: !!c.secure, password_set: !!c.password, configured: true } : { configured: false });
 });
-notifications.put('/email-settings', need('notificacoes.configurar'), async (req, res) => {
+notifications.put('/email-settings', need('notificacoes.configurar'), needAllCompanies, async (req, res) => {
   const d = parse(z.object({ host: z.string().trim().min(3).max(200).regex(/^[\w.-]+$/, 'servidor inválido'), port: z.coerce.number().int().min(1).max(65535),
     user: z.string().trim().max(200).optional().default(''), password: z.string().max(300).optional(), from: z.string().trim().min(5).max(200).regex(/@/, 'remetente inválido'), secure: z.boolean().default(true) }), req.body);
   const cur = await smtpConfig(req.orgId);
@@ -131,7 +133,7 @@ notifications.put('/email-settings', need('notificacoes.configurar'), async (req
   await orgTx(req.orgId, (db) => audit(db, { actor: actor(req), req, action: 'email.configurado', entity: 'notifications', summary: `E-mail ${d.host}:${d.port}` }));
   res.json({ ok: true });
 });
-notifications.post('/email-test', need('notificacoes.configurar'), async (req, res) => {
+notifications.post('/email-test', need('notificacoes.configurar'), needAllCompanies, async (req, res) => {
   try { await sendMail(req.orgId, { to: req.user.email, subject: 'CIFREN — teste de e-mail', text: 'Se você recebeu esta mensagem, o e-mail do CIFREN está funcionando.' }); }
   catch (e) { if (e instanceof HttpError) throw e; throw new HttpError(502, `O servidor de e-mail recusou: ${String(e.message || '').slice(0, 160)}`); }
   res.json({ ok: true, to: req.user.email });
@@ -144,7 +146,7 @@ security.get('/', need('seguranca.configurar'), async (req, res) => {
       from organizations o where o.id=$1`, [req.orgId]));
   res.json({ require_mfa: r.require_mfa, users_without_mfa: r.without_mfa });
 });
-security.put('/', need('seguranca.configurar'), async (req, res) => {
+security.put('/', need('seguranca.configurar'), needAllCompanies, async (req, res) => {
   const d = parse(z.object({ require_mfa: z.boolean() }), req.body);
   if (d.require_mfa && !req.user.mfa_enabled) throw new HttpError(409, 'Ligue a verificação em duas etapas na sua conta antes de exigir de todos.');
   await orgTx(req.orgId, async (db) => {

@@ -1,5 +1,6 @@
 // Acesso ao PostgreSQL. Toda leitura/gravação de dados de negócio passa por orgTx(), que abre uma transação e define
 // app.org_id: a RLS do banco só mostra a organização da sessão (defesa extra além dos filtros da API).
+import { scopeSetting } from './scope.js';
 import pg from 'pg';
 
 // numeric → number (valores em reais com 2 casas), bigint → number, date → 'YYYY-MM-DD'
@@ -74,7 +75,7 @@ export async function orgTx(orgId, fn) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    await client.query("select set_config('app.org_id', $1, true)", [orgId]);
+    await client.query("select set_config('app.org_id', $1, true), set_config('app.company_ids', $2, true)", [orgId, scopeSetting()]);
     const db = {
       query: (t, p) => client.query(t, p),
       one: async (t, p) => (await client.query(t, p)).rows[0] || null,

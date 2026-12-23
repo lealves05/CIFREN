@@ -163,7 +163,7 @@ test('tabela de valores: um valor para todos, novo valor só a partir do próxim
   await orgTx(org, async (db) => {
     const m = await db.one('select * from members where id=$1', [ana.id]);
     await db.query(`insert into titles (org_id, company_id, kind, description, competence_date, due_date, amount, source, external_id, member_id)
-      values ($1,$2,'receber','Mensalidade teste',$3,$3,100,'mensalidade',$4,$5) on conflict (org_id, source, external_id) where external_id is not null do nothing`, [org, m.company_id, `${month(1)}-01`, `m:${m.id}:${month(1)}`, m.id]);
+      values ($1,$2,'receber','Mensalidade teste',$3,$3,100,'mensalidade',$4,$5) on conflict (org_id, company_id, source, external_id) where external_id is not null do nothing`, [org, m.company_id, `${month(1)}-01`, `m:${m.id}:${month(1)}`, m.id]);
     await generateFor(db, m);
   });
   const { recalcOpen } = await import('../src/lib/members.js');

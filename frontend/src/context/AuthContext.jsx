@@ -4,6 +4,8 @@ import { readPref, writePref } from '../lib/storage';
 
 const AuthCtx = createContext(null);
 
+/** Configurações do grupo inteiro: somem para quem só vê algumas empresas (a API também recusa). */
+const GROUP_ONLY = ['integracoes.gerenciar', 'ia.configurar', 'aprovacoes.configurar', 'seguranca.configurar', 'notificacoes.configurar', 'associados.configurar', 'perfis.gerenciar'];
 const companyKey = (orgId) => `cifren.empresa.${orgId}`;
 
 /**
@@ -60,7 +62,7 @@ export function AuthProvider({ children }) {
     if (orgId) writePref(companyKey(orgId), id || '');
   }, [orgId]);
 
-  const permissions = useMemo(() => new Set(me?.permissions || []), [me]);
+  const permissions = useMemo(() => new Set((me?.permissions || []).filter((p) => !me.company_scope || !GROUP_ONLY.includes(p))), [me]);
   /** true se tiver QUALQUER uma das permissões informadas. */
   const can = useCallback((...codes) => codes.some((c) => permissions.has(c)), [permissions]);
   const moduleOn = useCallback((key) => !me?.modules || me.modules[key] !== false, [me]);

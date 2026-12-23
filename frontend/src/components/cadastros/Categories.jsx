@@ -4,6 +4,7 @@ import { api, errorMessage } from '../../lib/api';
 import { useAsync } from '../../lib/useAsync';
 import { useUI } from '../../context/UIContext';
 import { categoryTree } from '../CategorySelect';
+import CompanyIds from './CompanyIds';
 import Modal from '../Modal';
 import { Input, Select, InlineError, SubmitButton, Loading, ErrorState, EmptyState } from '../ui';
 import { useArchive } from './useArchive';
@@ -27,7 +28,7 @@ function Form({ open, onClose, item, preset, categories, onSaved }) {
   useEffect(() => {
     if (!open) return;
     setError(''); setTouched(false);
-    setF({ name: item?.name || '', type: item?.type || preset?.type || 'despesa', parent_id: item?.parent_id || preset?.parent_id || '', dre_group: item?.dre_group || '' });
+    setF({ name: item?.name || '', type: item?.type || preset?.type || 'despesa', parent_id: item?.parent_id || preset?.parent_id || '', dre_group: item?.dre_group || '', company_ids: item?.company_ids || null });
   }, [open, item, preset]);
   // só um nível de subcategoria: pais possíveis = categorias principais do mesmo tipo
   const parents = categoryTree(categories, f.type).filter((c) => c.id !== item?.id);
@@ -37,7 +38,7 @@ function Form({ open, onClose, item, preset, categories, onSaved }) {
     if (!f.name.trim()) return;
     setSaving(true);
     try {
-      const body = { name: f.name.trim(), type: f.type, parent_id: f.parent_id || null, dre_group: f.dre_group || null };
+      const body = { name: f.name.trim(), type: f.type, parent_id: f.parent_id || null, dre_group: f.dre_group || null, company_ids: f.company_ids };
       if (item) await api.put(`/categories/${item.id}`, body); else await api.post('/categories', body);
       toast(item ? 'Categoria atualizada.' : 'Categoria criada.');
       onSaved(); onClose();
@@ -57,6 +58,7 @@ function Form({ open, onClose, item, preset, categories, onSaved }) {
           <option value="">Nenhuma (categoria principal)</option>
           {parents.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </Select>
+        <CompanyIds value={f.company_ids} onChange={(v) => setF({ ...f, company_ids: v })} emptyHint="Sem marcar, vale para todas as empresas." />
         <Select label="Grupo no DRE" value={f.dre_group} onChange={(e) => setF({ ...f, dre_group: e.target.value })}
           hint="Em qual linha do DRE (resultado) esta categoria entra. Sem grupo, ela aparece separada com aviso.">
           <option value="">Sem grupo</option>
@@ -78,10 +80,10 @@ function Group({ title, tree, canManage, onAdd, onEdit, onArchive }) {
         <ul className="divide-y divide-line">
           {tree.map((c) => (
             <li key={c.id}>
-              <Row c={c} canManage={canManage} onEdit={onEdit} onArchive={onArchive} onAdd={() => onAdd(c)} />
+              <Row c={c} canManage={canManage && c.can_edit !== false} onEdit={onEdit} onArchive={onArchive} onAdd={() => onAdd(c)} />
               {c.children.length > 0 && (
                 <ul className="divide-y divide-line border-t border-line bg-muted/40">
-                  {c.children.map((s) => <li key={s.id}><Row c={s} sub canManage={canManage} onEdit={onEdit} onArchive={onArchive} /></li>)}
+                  {c.children.map((s) => <li key={s.id}><Row c={s} sub canManage={canManage && s.can_edit !== false} onEdit={onEdit} onArchive={onArchive} /></li>)}
                 </ul>
               )}
             </li>

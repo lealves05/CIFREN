@@ -3,7 +3,9 @@ import { Plus, Search, Pencil, Archive, Users } from 'lucide-react';
 import { api, qs, errorMessage } from '../../lib/api';
 import { useAsync } from '../../lib/useAsync';
 import { maskDocument, documentHint, maskPhone, onlyDigits, isMasked, showMasked } from '../../lib/masks';
+import { useAuth } from '../../context/AuthContext';
 import { useUI } from '../../context/UIContext';
+import CompanyIds from './CompanyIds';
 import Modal from '../Modal';
 import { Input, Select, Textarea, InlineError, SubmitButton, Loading, ErrorState, EmptyState, Badge } from '../ui';
 import { useArchive } from './useArchive';
@@ -12,7 +14,7 @@ const KINDS = [{ value: 'fornecedor', label: 'Fornecedor' }, { value: 'cliente',
 const kindLabel = (k) => KINDS.find((x) => x.value === k)?.label || k;
 
 function Form({ open, onClose, item, onSaved }) {
-  const { toast } = useUI();
+  const { toast } = useUI(); const { companyId } = useAuth();
   const [f, setF] = useState({});
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -21,6 +23,7 @@ function Form({ open, onClose, item, onSaved }) {
     if (!open) return;
     setError(''); setTouched(false);
     setF({
+      company_ids: item ? item.company_ids || null : companyId ? [companyId] : null,
       kind: item?.kind || 'fornecedor', name: item?.name || '', notes: item?.notes || '',
       // dados mascarados (sem permissão de dados sensíveis) não podem ser editados nem reenviados
       document: isMasked(item?.document, item) ? item.document : maskDocument(item?.document || ''),
@@ -37,7 +40,7 @@ function Form({ open, onClose, item, onSaved }) {
     if (!f.name?.trim() || dh) return;
     setSaving(true);
     try {
-      const body = { kind: f.kind, name: f.name.trim(), notes: f.notes.trim() || null };
+      const body = { kind: f.kind, name: f.name.trim(), notes: f.notes.trim() || null, company_ids: f.company_ids };
       if (!lockDoc) body.document = onlyDigits(f.document) ? f.document : null;
       if (!lockEmail) body.email = f.email.trim() || null;
       if (!lockPhone) body.phone = f.phone || null;
@@ -58,6 +61,7 @@ function Form({ open, onClose, item, onSaved }) {
           <Input label="E-mail" type="email" value={f.email} onChange={set('email')} disabled={lockEmail} hint={lockEmail ? 'Dado protegido.' : undefined} />
           <Input label="Telefone" type="tel" inputMode="tel" value={f.phone} onChange={set('phone', maskPhone)} disabled={lockPhone} hint={lockPhone ? 'Dado protegido.' : undefined} />
         </div>
+        <CompanyIds value={f.company_ids} onChange={(v) => setF({ ...f, company_ids: v })} emptyHint="Sem marcar, só aparece para quem vê o grupo e para as empresas que já têm conta com este cadastro." />
         <Textarea label="Observações" value={f.notes} onChange={set('notes')} rows={2} />
       </div>
     </Modal>
@@ -98,7 +102,7 @@ export default function Counterparties({ canManage }) {
                 <div className="flex flex-wrap items-center gap-2 font-medium">{it.name}<Badge>{kindLabel(it.kind)}</Badge>{it.masked && <Badge tone="neutral">dados protegidos</Badge>}</div>
                 <div className="truncate text-xs text-ink-faint">{[it.document && showMasked(it.document, maskDocument), it.phone && showMasked(it.phone, maskPhone), it.email].filter(Boolean).join(' · ') || 'Sem documento ou contato'}</div>
               </div>
-              {canManage && (
+              {canManage && it.can_edit !== false && (
                 <div className="flex gap-1">
                   <button type="button" className="btn-ghost btn-icon" aria-label={`Editar ${it.name}`} onClick={() => setEdit(it)}><Pencil className="h-4 w-4" /></button>
                   <button type="button" className="btn-ghost btn-icon text-danger" aria-label={`Arquivar ${it.name}`} onClick={() => archive(`/counterparties/${it.id}`, it.name, 'cadastro', reload)}><Archive className="h-4 w-4" /></button>

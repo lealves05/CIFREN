@@ -1,31 +1,35 @@
-// Integração com os sistemas LORLER (ORBI, TORVEN, RUSTEN, APOLVEN, Cérebro).
+// Integração com os sistemas LORLER (ORBI, TORVEN, RUSTEN, APOLVEN, ANIBI, Cérebro).
 // Chave por sistema (ck_<sistema>_…), guardada só como hash e mostrada uma única vez.
 // Recebimento: POST /api/integrations/lorler/v1/movements (idempotente por external_id); leitura de indicadores para o Cérebro.
 import { Router } from 'express';
 import { z } from 'zod';
 import { q, one, orgTx } from '../db.js';
 import { HttpError, parse, uuidParam, today, round2, addInterval } from '../util.js';
-import { need } from '../auth.js';
+import { need, needAllCompanies } from '../auth.js';
 import { audit } from '../audit.js';
+import { runScoped } from '../scope.js';
 import { sha256, randomToken } from '../secrets.js';
 import { limitByKey } from '../security.js';
 import { needsApproval, requestApproval } from '../lib/approvals.js';
+import { taxIndicators } from '../lib/accountant.js';
 import { BALANCE_SQL } from './cadastros.js';
 import { PAID, settleTitle } from './titles.js';
 import { upsertMember, applyEntry, settingsOf, accountOf, DEFAULTS as RUSTEN_DEFAULTS } from '../lib/rusten.js';
 
-const SYSTEMS = ['orbi', 'torven', 'rusten', 'apolven', 'cerebro'];
+const SYSTEMS = ['orbi', 'torven', 'rusten', 'apolven', 'anibi', 'cerebro'];
 const SCOPES = { cerebro: ['indicators:read'], rusten: ['movements:write', 'indicators:read', 'members:write'], default: ['movements:write', 'indicators:read'] };
-const SYSTEM_NAMES = { orbi: 'ORBI', torven: 'TORVEN', rusten: 'RUSTEN', apolven: 'APOLVEN', cerebro: 'Cérebro' };
+const SYSTEM_NAMES = { orbi: 'ORBI', torven: 'TORVEN', rusten: 'RUSTEN', apolven: 'APOLVEN', anibi: 'ANIBI', cerebro: 'Cérebro' };
 const SYSTEM_URL = (s) => `https://${s}.lorler.com.br`;
 /** Código de conexão: endpoint + chave + organização num texto só (o outro sistema só cola ou abre o link). */
 const connectCode = ({ key, system, org }) => `LORLER1.${Buffer.from(JSON.stringify({ u: `${publicBase()}/api/integrations/lorler/v1`, k: key, o: org, s: system })).toString('base64url')}`;
+// cada empresa do grupo pode ter o próprio sistema; o RUSTEN (associados e fiado) e o Cérebro continuam um por grupo
+const PER_COMPANY = ['orbi', 'torven', 'apolven', 'anibi'];
 const actor = (req) => ({ id: req.user.id, name: req.user.name });
 const publicBase = () => (process.env.PUBLIC_URL || 'https://cifren.lorler.com.br').replace(/\/+$/, '');
 
 export const integrations = Router();
-integrations.get('/', need('integracoes.gerenciar'), async (req, res) => {
-  const items = (await q(`select id, system, name, prefix, scopes, settings, created_at, last_used_at, last_sync_at, revoked_at is null as active from integration_keys
+integrations.get('/', need('integracoes.gerenciar'), needAllCompanies, async (req, res) => {
+  const items = (await q(`select id, company_id, system, name, prefix, scopes, settings, created_at, last_used_at, last_sync_at, revoked_at is null as active from integration_keys
       where org_id=$1 order by revoked_at nulls first, created_at desc`, [req.orgId])).rows;
   const stats = await orgTx(req.orgId, async (db) => ({
     rusten: await db.one(`select (select count(*)::int from members where source='rusten') as members,
@@ -35,7 +39,7 @@ integrations.get('/', need('integracoes.gerenciar'), async (req, res) => {
   }));
   const systems = Object.keys(SYSTEM_NAMES).map((sys) => {
     const k = items.find((x) => x.system === sys && x.active);
-    return { system: sys, name: SYSTEM_NAMES[sys], url: SYSTEM_URL(sys), connected: !!k, key_id: k?.id || null, prefix: k?.prefix || null, connected_at: k?.created_at || null,
+    return { system: sys, name: SYSTEM_NAMES[sys], url: SYSTEM_URL(sys), connected: !!k, per_company: PER_COMPANY.includes(sys), connections: items.filter((x) => x.system === sys && x.active).map((x) => ({ key_id: x.id, company_id: x.company_id, prefix: x.prefix, last_used_at: x.last_used_at })), key_id: k?.id || null, prefix: k?.prefix || null, connected_at: k?.created_at || null,
       last_used_at: k?.last_used_at || null, settings: sys === 'rusten' ? { ...RUSTEN_DEFAULTS, ...(k?.settings || {}) } : (k?.settings || {}),
       features: sys === 'rusten' ? ['Associados (etiqueta Associado no cliente)', 'Fiado e crédito do cliente', 'Pagamentos recebidos no CIFREN voltam ao RUSTEN']
         : sys === 'cerebro' ? ['Indicadores do financeiro (só leitura)'] : ['Contas a pagar e a receber geradas no sistema'],
@@ -44,18 +48,21 @@ integrations.get('/', need('integracoes.gerenciar'), async (req, res) => {
   res.json({ systems, items, endpoint: `${publicBase()}/api/integrations/lorler/v1` });
 });
 /** Conectar um sistema: gera a chave (a anterior do mesmo sistema é revogada) e devolve o código de conexão e o link para abrir o sistema já conectando. */
-integrations.post('/connect', need('integracoes.gerenciar'), async (req, res) => {
-  const d = parse(z.object({ system: z.enum(SYSTEMS) }), req.body);
+integrations.post('/connect', need('integracoes.gerenciar'), needAllCompanies, async (req, res) => {
+  const d = parse(z.object({ system: z.enum(SYSTEMS), company_id: z.string().uuid().nullable().optional() }), req.body);
+  const company = d.company_id || null;
+  if (company && !PER_COMPANY.includes(d.system)) throw new HttpError(400, `O ${SYSTEM_NAMES[d.system]} tem uma conexão só para o grupo.`);
+  const comp = company && await orgTx(req.orgId, (db) => db.one('select name from companies where id=$1 and active', [company])); if (company && !comp) throw new HttpError(400, 'Empresa inválida.');
   const key = `ck_${d.system}_${randomToken(30)}`;
   const prefix = key.slice(0, `ck_${d.system}_`.length + 4);
-  const prev = (await q('update integration_keys set revoked_at=now() where org_id=$1 and system=$2 and revoked_at is null returning settings', [req.orgId, d.system])).rows[0];
-  const r = await one(`insert into integration_keys (org_id, system, name, prefix, key_hash, scopes, settings, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`,
-    [req.orgId, d.system, `Conexão ${SYSTEM_NAMES[d.system]}`, prefix, sha256(key), SCOPES[d.system] || SCOPES.default, prev?.settings || {}, req.user.id]);
+  const prev = (await q('update integration_keys set revoked_at=now() where org_id=$1 and system=$2 and company_id is not distinct from $3 and revoked_at is null returning settings', [req.orgId, d.system, company])).rows[0];
+  const r = await one(`insert into integration_keys (org_id, system, name, prefix, key_hash, scopes, settings, created_by, company_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`,
+    [req.orgId, d.system, `Conexão ${SYSTEM_NAMES[d.system]}${comp ? ` (${comp.name})` : ''}`.slice(0, 120), prefix, sha256(key), SCOPES[d.system] || SCOPES.default, prev?.settings || {}, req.user.id, company]);
   await orgTx(req.orgId, (db) => audit(db, { actor: actor(req), req, action: 'integracao.conectar', entity: 'integration', entityId: r.id, summary: `${SYSTEM_NAMES[d.system]}: novo código de conexão (${prefix}…)${prev ? '; conexão anterior encerrada' : ''}` }));
-  const code = connectCode({ key, system: d.system, org: req.org.name });
+  const code = connectCode({ key, system: d.system, org: comp?.name || req.org.name });
   res.status(201).json({ id: r.id, prefix, key, code, connect_url: `${SYSTEM_URL(d.system)}/configuracoes/cifren#codigo=${code}` });
 });
-integrations.put('/:id/settings', need('integracoes.gerenciar'), async (req, res) => {
+integrations.put('/:id/settings', need('integracoes.gerenciar'), needAllCompanies, async (req, res) => {
   const id = uuidParam(req.params.id);
   const d = parse(z.object({ member_fees: z.boolean().optional(), fiado_due_days: z.coerce.number().int().min(0).max(365).optional(),
     account_id: z.string().uuid().nullable().optional(), company_id: z.string().uuid().nullable().optional() }), req.body);
@@ -70,7 +77,7 @@ integrations.put('/:id/settings', need('integracoes.gerenciar'), async (req, res
   res.json({ ok: true });
 });
 // compatível com a Fase B: criar chave avulsa
-integrations.post('/', need('integracoes.gerenciar'), async (req, res) => {
+integrations.post('/', need('integracoes.gerenciar'), needAllCompanies, async (req, res) => {
   const d = parse(z.object({ system: z.enum(SYSTEMS), name: z.string().trim().min(2).max(80) }), req.body);
   const key = `ck_${d.system}_${randomToken(30)}`;
   const prefix = key.slice(0, `ck_${d.system}_`.length + 4);
@@ -79,7 +86,7 @@ integrations.post('/', need('integracoes.gerenciar'), async (req, res) => {
   await orgTx(req.orgId, (db) => audit(db, { actor: actor(req), req, action: 'integracao.chave_criada', entity: 'integration', entityId: r.id, summary: `${d.system.toUpperCase()}: ${d.name} (${prefix}…)` }));
   res.status(201).json({ id: r.id, key, prefix, code: connectCode({ key, system: d.system, org: req.org.name }) });
 });
-integrations.delete('/:id', need('integracoes.gerenciar'), async (req, res) => {
+integrations.delete('/:id', need('integracoes.gerenciar'), needAllCompanies, async (req, res) => {
   const id = uuidParam(req.params.id);
   const r = await one('update integration_keys set revoked_at=now() where id=$1 and org_id=$2 and revoked_at is null returning system, prefix', [id, req.orgId]);
   if (!r) throw new HttpError(404, 'Chave não encontrada.');
@@ -93,7 +100,7 @@ async function bearer(req, res, scope) {
   const m = String(req.get('authorization') || '').match(/^Bearer\s+(ck_[a-z]+_[\w-]{20,80})$/);
   if (!m) throw new HttpError(401, 'Chave de integração ausente.');
   await limitByKey('integracao', sha256(m[1]).slice(0, 16), 120, 60, res);
-  const k = await one('select id, org_id, system, scopes, settings from integration_keys where key_hash=$1 and revoked_at is null', [sha256(m[1])]);
+  const k = await one('select id, org_id, company_id, system, scopes, settings from integration_keys where key_hash=$1 and revoked_at is null', [sha256(m[1])]);
   if (!k) throw new HttpError(401, 'Chave de integração inválida ou revogada.');
   if (!k.scopes.includes(scope)) throw new HttpError(403, 'Esta chave não pode fazer isto.');
   q('update integration_keys set last_used_at=now(), last_sync_at=now() where id=$1', [k.id]).catch(() => {});
@@ -112,8 +119,9 @@ const movement = z.object({
   category_name: z.string().trim().max(80).optional().nullable(),
   paid: z.object({ paid_at: dateStr, amount: z.coerce.number().positive().max(1e12).optional(), account_name: z.string().max(80).optional().nullable() }).optional().nullable(),
 });
-lorlerApi.post('/movements', async (req, res) => {
-  const k = await bearer(req, res, 'movements:write');
+/** Chave de uma empresa: tudo que ela faz fica preso àquela empresa, também no banco. */
+const keyed = (scope, fn) => async (req, res) => { const k = await bearer(req, res, scope); return runScoped(k.company_id ? [k.company_id] : null, () => fn(req, res, k)); };
+lorlerApi.post('/movements', keyed('movements:write', async (req, res, k) => {
   const b = parse(z.object({ items: z.array(movement).min(1).max(500) }), req.body);
   const src = k.system; const fakeReq = { orgId: k.org_id, user: null, ip: req.ip, get: (h) => req.get(h) };
   const results = [];
@@ -124,7 +132,7 @@ lorlerApi.post('/movements', async (req, res) => {
         const digits = String(m.company_document || '').replace(/\D/g, '');
         const company = digits ? comps.find((c) => c.doc === digits) : comps.length === 1 ? comps[0] : null;
         if (!company) throw new HttpError(400, digits ? 'Empresa (CNPJ) não encontrada no CIFREN.' : 'Informe company_document: há mais de uma empresa.');
-        const ex = await db.one('select * from titles where source=$1 and external_id=$2 for update', [src, m.external_id]);
+        const ex = await db.one('select * from titles where source=$1 and external_id=$2 order by (company_id=$3) desc limit 1 for update', [src, m.external_id, company.id]);
         if (ex) {
           if (m.status === 'cancelado') {
             if (ex.status === 'cancelado') return { external_id: m.external_id, result: 'unchanged', id: ex.id };
@@ -168,7 +176,7 @@ lorlerApi.post('/movements', async (req, res) => {
   }
   const count = (r) => results.filter((x) => x.result === r).length;
   res.json({ created: count('created'), updated: count('updated'), cancelled: count('cancelled'), unchanged: count('unchanged'), errors: count('error') + count('conflict'), items: results });
-});
+}));
 async function payIt(db, req, titleId, companyId, m) {
   const acc = m.paid.account_name ? await db.one('select id from bank_accounts where company_id=$1 and active and lower(name)=lower($2) limit 1', [companyId, m.paid.account_name]) : null;
   const a = acc || await db.one('select id from bank_accounts where company_id=$1 and active order by created_at limit 1', [companyId]);
@@ -178,8 +186,7 @@ async function payIt(db, req, titleId, companyId, m) {
   if (open <= 0) return;
   await settleTitle(db, req, t, { account_id: a.id, paid_at: m.paid.paid_at > today() ? today() : m.paid.paid_at, amount: Math.min(open, round2(m.paid.amount || open)), method: 'outro', notes: 'Baixa vinda da integração' }, 'integracao');
 }
-lorlerApi.get('/indicators', async (req, res) => {
-  const k = await bearer(req, res, 'indicators:read');
+lorlerApi.get('/indicators', keyed('indicators:read', async (req, res, k) => {
   const day = today(); const in30 = addInterval(day, 'mensal', 1); const m0 = `${day.slice(0, 7)}-01`;
   const out = await orgTx(k.org_id, async (db) => {
     const cash = (await db.one(`select coalesce(sum(round(${BALANCE_SQL},2)),0) as v from bank_accounts a where a.active`)).v;
@@ -191,10 +198,11 @@ lorlerApi.get('/indicators', async (req, res) => {
     return { as_of: new Date().toISOString(), cash_balance: Number(cash),
       receivable: { overdue: g(open, 'receber', 'overdue'), next_30d: g(open, 'receber', 'next_30d'), total: g(open, 'receber', 'total') },
       payable: { overdue: g(open, 'pagar', 'overdue'), next_30d: g(open, 'pagar', 'next_30d'), total: g(open, 'pagar', 'total') },
-      month: { received: g(month, 'receber', 'v'), paid: g(month, 'pagar', 'v'), result: round2(g(month, 'receber', 'v') - g(month, 'pagar', 'v')) } };
+      month: { received: g(month, 'receber', 'v'), paid: g(month, 'pagar', 'v'), result: round2(g(month, 'receber', 'v') - g(month, 'pagar', 'v')) },
+      tax: await taxIndicators(db) };
   });
   res.json(out);
-});
+}));
 
 // ---------------- RUSTEN: associados, fiado e crédito ----------------
 lorlerApi.get('/hello', async (req, res) => {

@@ -43,6 +43,11 @@ const Security = lazy(() => import('./pages/settings/Security'));
 const Personal = lazy(() => import('./pages/Personal'));
 const ApprovalRules = lazy(() => import('./pages/settings/ApprovalRules'));
 
+const lazyTax = (name) => lazy(() => import('./pages/contador/index.jsx').then((m) => ({ default: m[name] })));
+const TaxHome = lazyTax('Home'); const TaxPanel = lazyTax('Painel'); const TaxItems = lazyTax('Guias'); const TaxRegime = lazyTax('Regime'); const TaxPayroll = lazyTax('Folha'); const TaxCnae = lazyTax('Cnae');
+const TaxPapers = lazyTax('Documentos'); const TaxRadar = lazyTax('RadarLei'); const TaxTeam = lazyTax('Equipe'); const TaxSources = lazyTax('Fontes'); const TaxProfile = lazyTax('Perfil'); const TaxStatements = lazyTax('Demonstrativos');
+const TAX_ROUTES = [['', TaxHome], ['/painel', TaxPanel], ['/guias', TaxItems], ['/regime', TaxRegime], ['/folha', TaxPayroll], ['/cnae', TaxCnae], ['/documentos', TaxPapers], ['/radar', TaxRadar], ['/equipe', TaxTeam], ['/fontes', TaxSources], ['/perfil', TaxProfile]];
+
 function Splash() {
   return (
     <div className="grid min-h-screen place-items-center" role="status" aria-label="Carregando o CIFREN">
@@ -96,6 +101,8 @@ export default function App() {
             <Route path="receber" element={<Allow perms={[P.titlesView]} module="financeiro"><Titles kind="receber" key="receber" /></Allow>} />
             <Route path="cadastros" element={<Allow perms={[P.registryView, P.registryManage, P.accountsManage]}><Cadastros /></Allow>} />
             <Route path="pessoal" element={<Personal />} />
+            {TAX_ROUTES.map(([p, C]) => <Route key={p} path={`contador${p}`} element={<Allow perms={[P.taxView, P.taxManage]} module="contador"><C /></Allow>} />)}
+            <Route path="contador/demonstrativos" element={<Allow perms={[P.dre, P.reportsView]} module="contador"><TaxStatements /></Allow>} />
             <Route path="empresas" element={<Allow perms={[P.companiesManage]}><Companies /></Allow>} />
             <Route path="usuarios" element={<Allow perms={[P.usersManage, P.rolesManage]}><Users /></Allow>} />
             <Route path="auditoria" element={<Allow perms={[P.auditView]}><Audit /></Allow>} />

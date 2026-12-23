@@ -5,6 +5,7 @@ import App from './App';
 import { AuthProvider } from './context/AuthContext';
 import { UIProvider } from './context/UIContext';
 import './index.css';
+import './lib/theme';
 
 // Depois de uma nova publicação os arquivos antigos somem: recarrega uma vez (no máximo 1x por minuto).
 window.addEventListener('vite:preloadError', (event) => {

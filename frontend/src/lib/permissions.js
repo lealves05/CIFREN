@@ -43,6 +43,8 @@ export const P = {
   membersView: 'associados.visualizar',
   membersManage: 'associados.gerenciar',
   membersConfig: 'associados.configurar',
+  taxView: 'contador.visualizar',
+  taxManage: 'contador.gerenciar',
 };
 
 /** Quem enxerga a fila de aprovações (qualquer tipo). */

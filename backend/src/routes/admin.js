@@ -5,9 +5,10 @@ import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import { q, one, orgTx } from '../db.js';
 import { HttpError, parse, notFound, uuidParam, isUuid, limitParam, encodeCursor, decodeCursor } from '../util.js';
-import { need, can, revokeSessions, effectivePerms } from '../auth.js';
+import { need, can, revokeSessions, effectivePerms, needAllCompanies } from '../auth.js';
 import { CATALOG, ALL, isKnown } from '../permissions.js';
 import { audit } from '../audit.js';
+import { orgLabel } from '../lib/orgLabel.js';
 import { limitByKey } from '../security.js';
 import { tempPassword, sendTempPassword } from '../firstAccess.js';
 
@@ -22,7 +23,7 @@ companies.get('/', async (req, res) => {
   const items = await orgTx(req.orgId, (db) => db.all('select id, name, trade_name, document, timezone, active from companies order by active desc, name'));
   res.json({ items: items.filter((c) => !req.companyScope || req.companyScope.includes(c.id)) });
 });
-companies.post('/', need('empresas.gerenciar'), async (req, res) => {
+companies.post('/', need('empresas.gerenciar'), needAllCompanies, async (req, res) => {
   const d = parse(companySchema, req.body);
   const row = await orgTx(req.orgId, async (db) => {
     const c = await db.one('insert into companies (org_id, name, trade_name, document, timezone) values ($1,$2,$3,$4,coalesce($5,\'America/Sao_Paulo\')) returning *', [req.orgId, d.name, d.trade_name, d.document, d.timezone || null]);
@@ -44,7 +45,7 @@ companies.put('/:id', need('empresas.gerenciar'), async (req, res) => {
   });
   res.json(row);
 });
-companies.delete('/:id', need('empresas.gerenciar'), async (req, res) => {
+companies.delete('/:id', need('empresas.gerenciar'), needAllCompanies, async (req, res) => {
   const id = uuidParam(req.params.id);
   await orgTx(req.orgId, async (db) => {
     if ((await db.one('select count(*)::int as n from companies where active')).n <= 1) throw new HttpError(409, 'A organização precisa de pelo menos uma empresa ativa.');
@@ -58,8 +59,8 @@ companies.delete('/:id', need('empresas.gerenciar'), async (req, res) => {
 // ---------------- perfis ----------------
 export const roles = Router();
 roles.get('/', need('perfis.gerenciar', 'usuarios.gerenciar'), async (req, res) => {
-  const { rows } = await q(`select r.id, r.key, r.name, r.system, r.permissions, (select count(*)::int from memberships m where m.role_id=r.id and m.active) as members
-                              from roles r where r.org_id=$1 order by r.system desc, r.name`, [req.orgId]);
+  const { rows } = await q(`select r.id, r.key, r.name, r.system, r.permissions, (select count(*)::int from memberships m where m.role_id=r.id and m.active and ($2::uuid[] is null or m.company_ids && $2::uuid[])) as members
+                              from roles r where r.org_id=$1 order by r.system desc, r.name`, [req.orgId, req.companyScope]);
   res.json({ catalog: CATALOG, roles: rows });
 });
 const permList = z.array(z.string().max(80)).max(200).transform((a) => [...new Set(a)]).refine((a) => a.every(isKnown), 'permissão desconhecida');
@@ -68,7 +69,7 @@ function assertGrantable(req, perms) {
   const extra = perms.filter((p) => !req.perms.has(p));
   if (extra.length) throw new HttpError(403, 'Você não pode conceder permissões que o seu perfil não tem.', { permissions: extra });
 }
-roles.post('/', need('perfis.gerenciar'), async (req, res) => {
+roles.post('/', need('perfis.gerenciar'), needAllCompanies, async (req, res) => {
   const d = parse(z.object({ name: text(60).min(2, 'informe o nome'), permissions: permList.optional(), copy_from: z.string().optional() }), req.body);
   let perms = d.permissions || [];
   if (d.copy_from) {
@@ -82,7 +83,7 @@ roles.post('/', need('perfis.gerenciar'), async (req, res) => {
   await orgTx(req.orgId, (db) => audit(db, { actor: actor(req), req, action: 'perfil.criado', entity: 'role', entityId: row.id, summary: `Perfil ${row.name}`, data: { permissions: perms } }));
   res.status(201).json({ ...row, members: 0 });
 });
-roles.put('/:id', need('perfis.gerenciar'), async (req, res) => {
+roles.put('/:id', need('perfis.gerenciar'), needAllCompanies, async (req, res) => {
   const id = uuidParam(req.params.id);
   const d = parse(z.object({ name: text(60).min(2).optional(), permissions: permList.optional() }), req.body);
   const cur = await one('select id, key, name, system, permissions from roles where id=$1 and org_id=$2', [id, req.orgId]);
@@ -97,7 +98,7 @@ roles.put('/:id', need('perfis.gerenciar'), async (req, res) => {
     data: { antes: cur.permissions, depois: row.permissions } }));
   res.json(row);
 });
-roles.delete('/:id', need('perfis.gerenciar'), async (req, res) => {
+roles.delete('/:id', need('perfis.gerenciar'), needAllCompanies, async (req, res) => {
   const id = uuidParam(req.params.id);
   const cur = await one('select name, system, (select count(*)::int from memberships m where m.role_id=r.id) as n from roles r where id=$1 and org_id=$2', [id, req.orgId]);
   if (!cur) throw notFound('Perfil não encontrado.');
@@ -111,6 +112,8 @@ roles.delete('/:id', need('perfis.gerenciar'), async (req, res) => {
 // ---------------- usuários ----------------
 export const users = Router();
 users.use(need('usuarios.gerenciar'));
+/** Pessoa que só acessa empresas que eu também acesso. */
+const inScope = (req, ids) => !req.companyScope || (Array.isArray(ids) && ids.every((c) => req.companyScope.includes(c)));
 async function roleByKey(req, key) {
   const r = await one('select id, key, name, permissions from roles where org_id=$1 and key=$2', [req.orgId, key]);
   if (!r) throw new HttpError(400, 'Perfil inválido.');
@@ -144,11 +147,12 @@ users.get('/', async (req, res) => {
   const { rows } = await q(`select u.id, u.name, u.email, r.key as role_key, r.name as role_name, r.permissions as role_permissions,
                                    m.company_ids, m.perm_add, m.perm_remove, m.active, m.last_login_at, u.mfa_enabled, u.must_change_password
                               from memberships m join users u on u.id=m.user_id join roles r on r.id=m.role_id
-                             where m.org_id=$1 order by m.active desc, u.name`, [req.orgId]);
+                             where m.org_id=$1 and ($2::uuid[] is null or m.company_ids && $2::uuid[]) order by m.active desc, u.name`, [req.orgId, req.companyScope]);
   const items = rows.map((m) => ({
     id: m.id, name: m.name, email: m.email, role_key: m.role_key, role_name: m.role_name,
     role_permissions: m.role_permissions, perm_add: m.perm_add || [], perm_remove: m.perm_remove || [],
-    permissions: [...effectivePerms(m)].sort(), company_ids: m.company_ids, active: m.active,
+    permissions: [...effectivePerms(m)].sort(), active: m.active,
+    company_ids: req.companyScope && m.company_ids ? m.company_ids.filter((c) => req.companyScope.includes(c)) : m.company_ids, can_edit: inScope(req, m.company_ids),
     last_login_at: m.last_login_at, mfa_enabled: m.mfa_enabled, must_change_password: m.must_change_password,
   }));
   res.json({ items });
@@ -164,7 +168,7 @@ users.post('/', async (req, res) => {
   let u = await one('select id, name from users where lower(email)=$1', [d.email]);
   let temporary_password = null;
   if (u) {
-    if (await one('select 1 from memberships where org_id=$1 and user_id=$2', [req.orgId, u.id])) throw new HttpError(409, 'Esta pessoa já faz parte da organização.');
+    if (await one('select 1 from memberships where org_id=$1 and user_id=$2', [req.orgId, u.id])) throw new HttpError(409, req.companyScope ? 'Não foi possível convidar este e-mail. Peça a quem administra o grupo.' : 'Esta pessoa já faz parte da organização.');
   } else {
     temporary_password = tempPassword();
     u = await one('insert into users (name, email, password_hash, must_change_password) values ($1,$2,$3,true) returning id, name', [d.name, d.email, await bcrypt.hash(temporary_password, 12)]);
@@ -173,25 +177,25 @@ users.post('/', async (req, res) => {
   // regra do ecossistema LORLER: a senha provisória vai por e-mail; só aparece na tela se o e-mail não sair
   let invite = { sent: false, error: null };
   if (temporary_password) {
-    try { await sendTempPassword({ name: d.name, email: d.email }, req.org?.name, { password: temporary_password }); invite = { sent: true, error: null }; } catch (e) { invite = { sent: false, error: e.message }; }
+    try { await sendTempPassword({ name: d.name, email: d.email }, await orgLabel(req.orgId, companyIds, req.org?.name), { password: temporary_password }); invite = { sent: true, error: null }; } catch (e) { invite = { sent: false, error: e.message }; }
   }
   await orgTx(req.orgId, (db) => audit(db, { actor: actor(req), req, action: 'usuario.convidado', entity: 'user', entityId: u.id, summary: `${d.name} (${d.email}) como ${role.name}${temporary_password ? `; senha provisória ${invite.sent ? 'enviada por e-mail' : 'mostrada a quem convidou'}` : ''}` }));
   res.status(201).json({ id: u.id, name: d.name, email: d.email, invite, existing_account: !temporary_password, ...(temporary_password && !invite.sent ? { temporary_password } : {}) });
 });
 async function ownersLeft(req, exceptUserId) {
-  return (await one(`select count(*)::int as n from memberships m join roles r on r.id=m.role_id where m.org_id=$1 and r.key='dono' and m.active and m.user_id<>$2`, [req.orgId, exceptUserId])).n;
+  return (await one(`select count(*)::int as n from memberships m join roles r on r.id=m.role_id where m.org_id=$1 and r.key='dono' and m.active and m.company_ids is null and m.user_id<>$2`, [req.orgId, exceptUserId])).n;
 }
 users.put('/:id', async (req, res) => {
   const id = uuidParam(req.params.id);
   const d = parse(z.object({ role_key: z.string().max(60).optional(), company_ids: z.array(z.string()).max(200).nullable().optional(), active: z.boolean().optional(),
     perm_add: z.array(z.string().max(80)).max(200).optional(), perm_remove: z.array(z.string().max(80)).max(200).optional() }), req.body);
-  const cur = await one(`select m.id, r.key as role_key, r.permissions, m.perm_add, m.perm_remove, u.name from memberships m join roles r on r.id=m.role_id join users u on u.id=m.user_id
+  const cur = await one(`select m.id, r.key as role_key, r.permissions, m.perm_add, m.perm_remove, m.company_ids, u.name from memberships m join roles r on r.id=m.role_id join users u on u.id=m.user_id
                           where m.org_id=$1 and m.user_id=$2`, [req.orgId, id]);
-  if (!cur) throw notFound('Usuário não encontrado.');
+  if (!cur || !inScope(req, cur.company_ids)) throw notFound('Usuário não encontrado.');
   assertGrantable(req, [...effectivePerms(cur)]); // não mexe em quem tem mais poder que você (perfil + ajustes já aplicados)
   const isOwner = cur.role_key === 'dono';
-  const demoting = isOwner && ((d.role_key && d.role_key !== 'dono') || d.active === false);
-  if (demoting && (await ownersLeft(req, id)) === 0) throw new HttpError(409, 'A organização precisa de pelo menos um Dono ativo.');
+  const demoting = isOwner && ((d.role_key && d.role_key !== 'dono') || d.active === false || (cur.company_ids == null && d.company_ids != null));
+  if (demoting && (await ownersLeft(req, id)) === 0) throw new HttpError(409, 'A organização precisa de pelo menos um Dono ativo que veja todas as empresas.');
   if (id === req.user.id && d.active === false) throw new HttpError(409, 'Você não pode desativar o próprio acesso.');
   const role = d.role_key ? await roleByKey(req, d.role_key) : null;
   const companyIds = 'company_ids' in d ? await validCompanies(req, d.company_ids) : undefined;
@@ -212,14 +216,14 @@ users.put('/:id', async (req, res) => {
 });
 users.post('/:id/reset-password', async (req, res) => {
   const id = uuidParam(req.params.id);
-  const cur = await one('select r.permissions, u.name, u.email from memberships m join roles r on r.id=m.role_id join users u on u.id=m.user_id where m.org_id=$1 and m.user_id=$2', [req.orgId, id]);
-  if (!cur) throw notFound('Usuário não encontrado.');
+  const cur = await one('select r.permissions, m.company_ids, u.name, u.email from memberships m join roles r on r.id=m.role_id join users u on u.id=m.user_id where m.org_id=$1 and m.user_id=$2', [req.orgId, id]);
+  if (!cur || !inScope(req, cur.company_ids)) throw notFound('Usuário não encontrado.');
   assertGrantable(req, cur.permissions);
   // conta usada em outras organizações: só o próprio dono da conta troca a senha
   if ((await one('select count(*)::int as n from memberships where user_id=$1', [id])).n > 1) throw new HttpError(409, 'Esta pessoa usa a mesma conta em outra organização: peça para ela trocar a senha em "Minha conta".');
   const temporary_password = tempPassword();
   let invite = { sent: false, error: null };
-  try { await sendTempPassword({ name: cur.name, email: cur.email }, req.org?.name, { password: temporary_password, reset: true }); invite = { sent: true, error: null }; } catch (e) { invite = { sent: false, error: e.message }; }
+  try { await sendTempPassword({ name: cur.name, email: cur.email }, await orgLabel(req.orgId, cur.company_ids, req.org?.name), { password: temporary_password, reset: true }); invite = { sent: true, error: null }; } catch (e) { invite = { sent: false, error: e.message }; }
   await q('update users set password_hash=$2, must_change_password=true, mfa_enabled=false, mfa_secret=null, recovery_codes=\'{}\', failed_logins=0, locked_at=null, lock_auto_until=null, login_fail_log=\'[]\'::jsonb where id=$1', [id, await bcrypt.hash(temporary_password, 12)]);
   await revokeSessions(id);
   await orgTx(req.orgId, (db) => audit(db, { actor: actor(req), req, action: 'usuario.senha_redefinida', entity: 'user', entityId: id, summary: `${cur.name}; senha provisória ${invite.sent ? 'enviada por e-mail' : 'mostrada a quem redefiniu'}` }));

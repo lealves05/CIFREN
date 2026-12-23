@@ -2,6 +2,8 @@
 import { q, one } from './db.js';
 import { HttpError, forbidden } from './util.js';
 import { sha256, randomToken } from './secrets.js';
+import { runScoped } from './scope.js';
+import { orgLabel } from './lib/orgLabel.js';
 
 const isProd = () => process.env.NODE_ENV === 'production';
 export const COOKIE = () => (isProd() ? '__Host-cifren_s' : 'cifren_s');
@@ -70,12 +72,12 @@ export async function requireAuth(req, _res, next) {
   req.sessionId = s.id;
   req.user = { id: s.user_id, name: s.name, email: s.email, mfa_enabled: s.mfa_enabled, must_change_password: s.must_change_password };
   req.orgId = m.org_id;
-  req.org = { id: m.org_id, name: m.org_name, require_mfa: !!m.require_mfa };
+  req.org = { id: m.org_id, name: await orgLabel(m.org_id, m.company_ids, m.org_name), require_mfa: !!m.require_mfa };
   req.role = { key: m.role_key, name: m.role_name };
   // visão por usuário: o efetivo é (perfil ∪ liberações) − bloqueios. O Dono mantém sempre tudo (não dá para se trancar fora).
   req.perms = effectivePerms(m);
-  req.companyScope = m.company_ids && m.company_ids.length ? m.company_ids : null;
-  next();
+  req.companyScope = m.company_ids || null; // null = todas; lista vazia = nenhuma
+  runScoped(req.companyScope, next); // daqui em diante o banco só mostra as empresas desta pessoa
 }
 
 /** Organização exige 2 etapas: quem ainda não ligou só usa as rotas da própria conta (/api/auth/*). */
@@ -96,6 +98,9 @@ export function effectivePerms(m) {
 export const can = (req, code) => req.perms?.has(code);
 /** Exige pelo menos uma das permissões. */
 export const need = (...codes) => (req, _res, next) => { if (codes.some((c) => can(req, c))) return next(); throw forbidden(); };
+
+/** Configuração que vale para o grupo inteiro: só quem enxerga todas as empresas mexe. */
+export const needAllCompanies = (req, _res, next) => { if (req.companyScope) throw forbidden('Isto vale para todas as empresas do grupo. Peça a quem administra o grupo.'); next(); };
 
 /** A empresa está no escopo do usuário? */
 export const companyAllowed = (req, companyId) => !req.companyScope || req.companyScope.includes(companyId);

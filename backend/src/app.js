@@ -22,6 +22,8 @@ import { integrations, lorlerApi } from './routes/integrations.js';
 import { members } from './routes/members.js';
 import { supportChat } from './routes/supportChat.js';
 import help from './routes/help.js';
+import { contador } from './routes/contador.js';
+import { personalTax } from './routes/personalTax.js';
 import { personal } from './routes/personal.js';
 
 export const VERSION = process.env.CIFREN_VERSION || '2026.10-b';
@@ -91,6 +93,8 @@ export function createApp() {
   priv.use('/members', members);
   priv.use('/support-chat', supportChat); // Central de Atendimento: chat com o assistente LORLER
   priv.use('/help', help); // assistente de ajuda (duvidas de uso, texto ou voz)
+  priv.use('/contador', contador); // Contador: perfil fiscal, guias, regimes, CNAE, radar da lei
+  priv.use('/personal', personalTax); // imposto de renda da pessoa física
   priv.use('/personal', personal); // Finanças pessoais (espaços por usuário, compartilháveis)
   app.use('/api', priv);
 

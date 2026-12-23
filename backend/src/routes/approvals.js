@@ -3,7 +3,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { orgTx } from '../db.js';
 import { HttpError, parse, notFound, uuidParam, isUuid } from '../util.js';
-import { need, can, companyAllowed } from '../auth.js';
+import { need, can, companyAllowed, needAllCompanies } from '../auth.js';
 import { audit } from '../audit.js';
 import { applyDecision } from '../lib/approvals.js';
 import { notifyUsers } from '../lib/notify.js';
@@ -53,7 +53,7 @@ const ruleSchema = z.object({ entity: z.enum(['title', 'purchase', 'expense']), 
 approvalRules.get('/', need('aprovacoes.configurar', 'aprovacoes.aprovar'), async (req, res) => {
   res.json({ items: await orgTx(req.orgId, (db) => db.all('select id, entity, company_id, min_amount, active from approval_rules order by entity, min_amount')) });
 });
-approvalRules.post('/', need('aprovacoes.configurar'), async (req, res) => {
+approvalRules.post('/', need('aprovacoes.configurar'), needAllCompanies, async (req, res) => {
   const d = parse(ruleSchema, req.body);
   const row = await orgTx(req.orgId, async (db) => {
     if (d.company_id && !(await db.one('select 1 from companies where id=$1', [d.company_id]))) throw new HttpError(400, 'Empresa inválida.');
@@ -64,7 +64,7 @@ approvalRules.post('/', need('aprovacoes.configurar'), async (req, res) => {
   });
   res.status(201).json(row);
 });
-approvalRules.put('/:id', need('aprovacoes.configurar'), async (req, res) => {
+approvalRules.put('/:id', need('aprovacoes.configurar'), needAllCompanies, async (req, res) => {
   const id = uuidParam(req.params.id);
   const d = parse(ruleSchema.partial(), req.body);
   const row = await orgTx(req.orgId, async (db) => {
@@ -76,7 +76,7 @@ approvalRules.put('/:id', need('aprovacoes.configurar'), async (req, res) => {
   });
   res.json(row);
 });
-approvalRules.delete('/:id', need('aprovacoes.configurar'), async (req, res) => {
+approvalRules.delete('/:id', need('aprovacoes.configurar'), needAllCompanies, async (req, res) => {
   const id = uuidParam(req.params.id);
   await orgTx(req.orgId, async (db) => {
     const r = await db.one('delete from approval_rules where id=$1 returning entity, min_amount', [id]);

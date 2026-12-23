@@ -1,6 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { PERSONAL_TABS } from '../lib/personalTabs';
+import IncomeTax from './personal/IncomeTax';
 import {
-  PiggyBank, Plus, Wallet, ArrowLeftRight, Target, Repeat, Users2, LayoutDashboard, ListOrdered,
+  PiggyBank, Plus, Wallet, ArrowLeftRight, Target, Repeat, Users2,
   Trash2, Pencil, Check, X, LogOut, Mail, TrendingUp, TrendingDown, PieChart, Upload, Loader2,
 } from 'lucide-react';
 import { api, qs, errorMessage } from '../lib/api';
@@ -23,7 +26,9 @@ export default function Personal() {
   const spaces = useAsync(() => api.get('/personal/spaces'), []);
   const invites = useAsync(() => api.get('/personal/invites'), []);
   const [spaceId, setSpaceId] = useState(null);
-  const [tab, setTab] = useState('painel');
+  const [params, setParams] = useSearchParams();
+  const tab = PERSONAL_TABS.some((t) => t.value === params.get('aba')) ? params.get('aba') : 'painel';
+  const setTab = (t) => setParams(t === 'painel' ? {} : { aba: t });
   const [newSpace, setNewSpace] = useState(false);
 
   const list = spaces.data?.items || [];
@@ -36,16 +41,6 @@ export default function Personal() {
     catch (e) { toast(errorMessage(e), 'error'); }
   };
   const declineInvite = async (sid) => { try { await api.post(`/personal/invites/${sid}/decline`); invites.reload(); } catch (e) { toast(errorMessage(e), 'error'); } };
-
-  const tabs = [
-    { value: 'painel', label: 'Painel', icon: LayoutDashboard },
-    { value: 'lancamentos', label: 'Lançamentos', icon: ListOrdered },
-    { value: 'contas', label: 'Contas e categorias', icon: Wallet },
-    { value: 'orcamentos', label: 'Orçamentos', icon: PieChart },
-    { value: 'metas', label: 'Metas', icon: Target },
-    { value: 'recorrentes', label: 'Recorrentes', icon: Repeat },
-    { value: 'compartilhar', label: 'Compartilhar', icon: Users2 },
-  ];
 
   if (spaces.loading && !spaces.data) return <div><PageHeader title="Finanças pessoais" icon={PiggyBank} /><Loading /></div>;
   if (spaces.error) return <div><PageHeader title="Finanças pessoais" icon={PiggyBank} /><ErrorState error={spaces.error} onRetry={spaces.reload} /></div>;
@@ -84,7 +79,7 @@ export default function Personal() {
 
           {active && (
             <div className="card">
-              <Tabs label="Seções" tabs={tabs} value={tab} onChange={setTab} className="px-2" />
+              <Tabs label="Seções" tabs={PERSONAL_TABS} value={tab} onChange={setTab} className="px-2" />
               <div className="p-4" role="tabpanel">
                 {tab === 'painel' && <PanelTab space={active} />}
                 {tab === 'lancamentos' && <TransactionsTab space={active} />}
@@ -92,6 +87,7 @@ export default function Personal() {
                 {tab === 'orcamentos' && <BudgetsTab space={active} />}
                 {tab === 'metas' && <GoalsTab space={active} />}
                 {tab === 'recorrentes' && <RecurringTab space={active} />}
+                {tab === 'imposto' && <IncomeTax space={active} />}
                 {tab === 'compartilhar' && <ShareTab space={active} onChanged={() => { spaces.reload(); }} />}
               </div>
             </div>

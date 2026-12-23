@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import HelpAssistant from './HelpAssistant.jsx';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ChevronDown, LogOut, UserRound, Building2, Check, MoreHorizontal, Clock, Repeat, Send, Map as MapIcon, LifeBuoy, Bot } from 'lucide-react';
+import { ChevronDown, LogOut, UserRound, Building2, Check, MoreHorizontal, Clock, Repeat, Send, Map as MapIcon, LifeBuoy, Bot, Sun, Moon } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useUI } from '../context/UIContext';
 import { visibleGroups, visibleNav, OVERVIEW } from '../lib/nav';
@@ -14,6 +14,8 @@ import { Avatar, cx, Spinner } from './ui';
 import NotificationBell from './NotificationBell';
 import Modal from './Modal';
 import DocumentCapture from './DocumentCapture';
+import { useTheme } from '../lib/theme';
+import { PERSONAL_TABS } from '../lib/personalTabs';
 
 function useClickOutside(ref, onOut) {
   useEffect(() => {
@@ -152,12 +154,43 @@ function useApprovalCount() {
   return n;
 }
 
+/** Tema claro ou escuro: vale neste aparelho. */
+export function ThemeButton() {
+  const [theme, setTheme] = useTheme();
+  const dark = theme === 'dark'; const label = dark ? 'Usar tema claro' : 'Usar tema escuro';
+  return <button type="button" className="btn-ghost btn-icon" aria-label={label} title={label} onClick={() => setTheme(dark ? 'light' : 'dark')}>{dark ? <Sun className="h-5 w-5" aria-hidden="true" /> : <Moon className="h-5 w-5" aria-hidden="true" />}</button>;
+}
+
+/** Empresa ou Pessoal: dois mundos separados, um clique para trocar. */
+function ModeSwitch({ personal, home }) {
+  const cls = (on) => cx('focus-ring flex-1 rounded-[8px] px-3 py-1.5 text-center text-sm font-semibold transition', on ? 'bg-surface text-ink' : 'text-brand-fg/75 hover:text-brand-fg');
+  return (
+    <div className="mx-3 mb-3 flex rounded-app-sm bg-brand-soft p-1">
+      <Link to={home} className={cls(!personal)} aria-current={!personal ? 'true' : undefined}>Empresa</Link>
+      <Link to="/pessoal" className={cls(personal)} aria-current={personal ? 'true' : undefined}>Pessoal</Link>
+    </div>
+  );
+}
+function PersonalNav() {
+  const { search } = useLocation(); const tab = new URLSearchParams(search).get('aba') || 'painel';
+  return (
+    <nav className="flex-1 space-y-0.5 overflow-y-auto px-2 pb-2">
+      {PERSONAL_TABS.map((t) => (
+        <Link key={t.value} to={t.value === 'painel' ? '/pessoal' : `/pessoal?aba=${t.value}`} aria-current={tab === t.value ? 'page' : undefined}
+          className={cx('focus-ring flex items-center gap-3 rounded-app-sm px-3 py-2 text-sm font-medium transition', tab === t.value ? 'bg-brand-soft text-brand-fg shadow-[inset_3px_0_0_rgb(var(--accent))]' : 'text-brand-fg/75 hover:bg-brand-soft/70 hover:text-brand-fg')}>
+          <t.icon className="h-[18px] w-[18px] shrink-0" aria-hidden="true" /> {t.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
+
 const GROUP_PREF = 'cifren.menu.fechados';
 
 function SideNav({ counts }) {
   const { can, moduleOn } = useAuth();
   const location = useLocation();
-  const groups = visibleGroups(can, moduleOn);
+  const groups = visibleGroups(can, moduleOn).filter((g) => g.key !== 'pessoal'); // Pessoal fica na troca do topo
   const [closed, setClosed] = useState(() => new Set((readPref(GROUP_PREF) || '').split(',').filter(Boolean)));
   const toggle = (k) => setClosed((s) => {
     const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k);
@@ -219,6 +252,7 @@ export default function Layout() {
   const nav = visibleNav(can, moduleOn);
   const bottom = BOTTOM.map((to) => nav.find((n) => n.to === to)).filter(Boolean);
   const canSend = can(P.docsUpload) && moduleOn('documentos_ia');
+  const personal = location.pathname.startsWith('/pessoal');
   const mainRef = useRef(null);
   const [capture, setCapture] = useState(false);
   const approvals = useApprovalCount();
@@ -234,7 +268,8 @@ export default function Layout() {
       <a href="#conteudo" className="sr-only z-50 rounded bg-surface px-3 py-2 focus:not-sr-only focus:fixed focus:left-2 focus:top-2">Pular para o conteúdo</a>
       <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col bg-brand text-brand-fg md:flex" aria-label="Menu principal">
         <div className="px-4 py-5"><Logo light /></div>
-        <SideNav counts={{ approvals }} />
+        <ModeSwitch personal={personal} home={nav[0]?.to || '/conta'} />
+        {personal ? <PersonalNav /> : <SideNav counts={{ approvals }} />}
         <div className="border-t border-white/10 px-2 py-2">
           <NavLink to={OVERVIEW.to} className={({ isActive }) => cx('focus-ring flex items-center gap-3 rounded-app-sm px-3 py-2 text-xs font-medium', isActive ? 'bg-brand-soft text-brand-fg' : 'text-brand-fg/70 hover:text-brand-fg')}>
             <MapIcon className="h-4 w-4" aria-hidden="true" /> {OVERVIEW.label}
@@ -248,12 +283,13 @@ export default function Layout() {
         <header className="sticky top-0 z-30 flex items-center gap-1 border-b border-line bg-surface/95 px-3 py-2 backdrop-blur sm:gap-2 sm:px-5">
           <Link to="/" className="md:hidden" aria-label="CIFREN, ir para o início"><Logo compact /></Link>
           <div className="min-w-0 flex-1"><OrgSwitcher /></div>
-          <CompanyFilter className="hidden sm:block" />
+          {!personal && <CompanyFilter className="hidden sm:block" />}
           {canSend && <button type="button" className="btn-outline hidden md:inline-flex" onClick={() => setCapture(true)}><Send className="h-4 w-4" aria-hidden="true" /> Enviar documento</button>}
+          <ThemeButton />
           <NotificationBell />
           <UserMenu />
         </header>
-        <div className="border-b border-line bg-surface px-3 py-2 sm:hidden"><CompanyFilter className="[&_select]:max-w-none" /></div>
+        {!personal && <div className="no-print border-b border-line bg-surface px-3 py-2 sm:hidden"><CompanyFilter className="[&_select]:max-w-none" /></div>}
 
         <main id="conteudo" ref={mainRef} tabIndex={-1} className="mx-auto w-full min-w-0 max-w-7xl flex-1 px-4 pb-28 pt-5 outline-none sm:px-6 md:pb-10">
           <Outlet />

@@ -1,4 +1,5 @@
 // /api/auth — criar conta, entrar (com 2 etapas), sair, minha conta, sessões.
+import { orgLabel } from '../lib/orgLabel.js';
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { z } from 'zod';
@@ -119,8 +120,9 @@ r.post('/logout', async (req, res) => {
 r.use(requireAuth);
 
 r.get('/me', async (req, res) => {
-  const orgs = (await q(`select o.id, o.name, r.name as role_name from memberships m join organizations o on o.id=m.org_id join roles r on r.id=m.role_id
+  const orgs = (await q(`select o.id, o.name, m.company_ids, r.name as role_name from memberships m join organizations o on o.id=m.org_id join roles r on r.id=m.role_id
                           where m.user_id=$1 and m.active order by o.name`, [req.user.id])).rows;
+  for (const o of orgs) { o.name = await orgLabel(o.id, o.company_ids, o.name); delete o.company_ids; }
   const companies = await orgTx(req.orgId, (db) => db.all('select id, name, trade_name, document from companies where active order by name'));
   let access = null;
   try { access = await accessFor(req.orgId); } catch { access = null; }

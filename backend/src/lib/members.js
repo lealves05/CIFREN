@@ -3,7 +3,8 @@
 import { today, round2, toCents, fromCents } from '../util.js';
 import { seal, unseal } from '../secrets.js';
 import { sendMail, smtpConfig } from '../routes/settings.js';
-import { usersWithPerm, notifyUsers } from './notify.js';
+import { orgLabel } from './orgLabel.js';
+import { usersWithPerm, scopesOf, notifyUsers } from './notify.js';
 
 export const PAID_T = `coalesce((select sum(s.amount) from settlements s where s.title_id=t.id and s.reversed_at is null), 0)`;
 const brl = (n) => `R$ ${Number(n).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -110,7 +111,7 @@ export async function generateFor(db, m, userId = null) {
     if (!amount) continue; // sem valor para esse mês: cadastre na tabela de valores
     const r = await db.query(`insert into titles (org_id, company_id, kind, description, counterparty_id, category_id, competence_date, due_date, amount, source, external_id, member_id, created_by, notes)
         values ($1,$2,'receber',$3,$4,$5,$6,$7,$8,'mensalidade',$9,$10,$11,'Mensalidade gerada automaticamente pelo cadastro do associado.')
-        on conflict (org_id, source, external_id) where external_id is not null do nothing`,
+        on conflict (org_id, company_id, source, external_id) where external_id is not null do nothing`,
     [db.orgId, m.company_id, `Mensalidade ${mm(month)} — ${m.name}`.slice(0, 200), m.counterparty_id, m.category_id, month, due, amount, `m:${m.id}:${ym(month)}`, m.id, userId]);
     n += r.rowCount;
   }
@@ -254,14 +255,18 @@ export async function weeklyReport(db, { hour, weekday, orgName, force = false, 
     if (s.report_last_at && Date.now() - new Date(s.report_last_at).getTime() < 6 * 86400000) return false;
     if (!(await db.one('select 1 from members limit 1'))) return false;
   }
-  const rep = await overdueReport(db);
   const ids = onlyUser ? [onlyUser] : await usersWithPerm(db, 'associados.visualizar');
-  if (!onlyUser) await notifyUsers(db, ids, { kind: 'associados', title: rep.items.length ? `${rep.items.length} associado(s) com mensalidade atrasada` : 'Nenhum associado em atraso',
-    body: rep.items.length ? `Total em atraso: ${brl(rep.totals.amount)}.` : 'Todas as mensalidades vencidas estão pagas.', link: '/associados?aba=atraso', dedupe: `assoc-rel:${rep.as_of}` });
+  const scopes = await scopesOf(db, ids); const groups = new Map(); // quem vê as mesmas empresas recebe o mesmo relatório; ninguém recebe o de outra
+  for (const id of ids) { const k = scopes[id] ? [...scopes[id]].sort().join() : ''; if (!groups.has(k)) groups.set(k, { scope: scopes[id] || null, ids: [] }); groups.get(k).ids.push(id); }
   let sent = 0;
+  for (const { scope, ids: group } of groups.values()) {
+  const rep = await overdueReport(db, scope); const label = onlyUser ? orgName : await orgLabel(db.orgId, scope, orgName);
+  if (!onlyUser) await notifyUsers(db, group, { kind: 'associados', title: rep.items.length ? `${rep.items.length} associado(s) com mensalidade atrasada` : 'Nenhum associado em atraso',
+    body: rep.items.length ? `Total em atraso: ${brl(rep.totals.amount)}.` : 'Todas as mensalidades vencidas estão pagas.', link: '/associados?aba=atraso', dedupe: `assoc-rel:${rep.as_of}` });
   if (await smtpConfig(db.orgId)) {
-    const users = await db.all('select email from users where id = any($1::uuid[]) and active', [ids]);
-    for (const u of users) { await sendMail(db.orgId, { to: u.email, subject: `CIFREN — mensalidades em atraso (${rep.items.length})`, text: reportText(rep, orgName) }); sent++; }
+    const users = await db.all('select email from users where id = any($1::uuid[]) and active', [group]);
+    for (const u of users) { await sendMail(db.orgId, { to: u.email, subject: `CIFREN — mensalidades em atraso (${rep.items.length})`, text: reportText(rep, label) }); sent++; }
+  }
   }
   if (!force) await db.query(`insert into member_settings (org_id, report_last_at) values ($1, now()) on conflict (org_id) do update set report_last_at=now()`, [db.orgId]);
   return sent;

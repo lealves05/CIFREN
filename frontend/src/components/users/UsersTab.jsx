@@ -1,3 +1,4 @@
+import { useSearchParams } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { UserPlus, Pencil, KeyRound, ShieldCheck, Users as UsersIcon, SlidersHorizontal, RotateCcw } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
@@ -65,8 +66,8 @@ function VisibilityEditor({ catalog, baseline, value, onChange, canGrant }) {
   );
 }
 
-function InviteModal({ open, onClose, roles, catalog, onSaved }) {
-  const { can } = useAuth();
+function InviteModal({ open, onClose, roles, catalog, onSaved, company }) {
+  const { can, companies, me } = useAuth();
   const [f, setF] = useState({});
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
@@ -75,8 +76,8 @@ function InviteModal({ open, onClose, roles, catalog, onSaved }) {
   useEffect(() => {
     if (!open) return;
     setError(''); setTouched(false); setResult(null);
-    setF({ name: '', email: '', role_key: roles.find((r) => r.key === 'lancamentos')?.key || roles.find((r) => r.key !== 'dono')?.key || '', company_ids: null, perm_add: [], perm_remove: [] });
-  }, [open, roles]);
+    setF({ name: '', email: '', role_key: roles.find((r) => r.key === 'lancamentos')?.key || roles.find((r) => r.key !== 'dono')?.key || '', company_ids: company ? [company] : me?.company_scope && companies.length === 1 ? [companies[0].id] : companies.length > 1 || me?.company_scope ? [] : null, perm_add: [], perm_remove: [] }); // com mais de uma empresa, quem convida escolhe
+  }, [open, roles, company]); // eslint-disable-line react-hooks/exhaustive-deps
   const baseline = roles.find((r) => r.key === f.role_key)?.permissions || [];
   const companiesError = Array.isArray(f.company_ids) && !f.company_ids.length ? 'Marque pelo menos uma empresa.' : '';
   const submit = async () => {
@@ -157,10 +158,12 @@ function EditModal({ open, onClose, user, roles, catalog, onSaved, isSelf }) {
 }
 
 export default function UsersTab({ roles, catalog }) {
-  const { user: me } = useAuth();
+  const { user: me, companies } = useAuth();
+  const [params, setParams] = useSearchParams(); const company = params.get('convidar');
   const { confirm, toast } = useUI();
   const { data, error, loading, reload } = useAsync(() => api.get('/users'), []);
-  const [invite, setInvite] = useState(false);
+  const [invite, setInvite] = useState(!!company);
+  const names = (u) => (Array.isArray(u.company_ids) ? u.company_ids.map((id) => companies.find((c) => c.id === id)?.name || 'empresa arquivada').join(', ') : companies.length > 1 ? 'todas as empresas' : '');
   const [edit, setEdit] = useState(null);
   const [reset, setReset] = useState(null); // { email, password }
   const users = data?.items || [];
@@ -197,18 +200,19 @@ export default function UsersTab({ roles, catalog }) {
                   {adjusted(u) > 0 && <Badge tone="brand">acesso ajustado</Badge>}
                   {u.mfa_enabled && <span title="Verificação em duas etapas ativa" className="text-positive"><ShieldCheck className="h-4 w-4" aria-hidden="true" /><span className="sr-only">Verificação em duas etapas ativa</span></span>}
                 </div>
-                <div className="truncate text-xs text-ink-faint">{u.email} · {u.role_name}{Array.isArray(u.company_ids) && ` · ${u.company_ids.length} empresa(s)`}</div>
+                <div className="truncate text-xs text-ink-faint">{u.email} · {u.role_name}</div>
+                {names(u) && <div className="text-xs text-ink-soft">Vê: {names(u)}</div>}
                 <div className="text-[11px] text-ink-faint">{u.last_login_at ? `Último acesso: ${dateTime(u.last_login_at)}` : 'Ainda não entrou'}</div>
               </div>
-              <div className="flex gap-1">
+              {u.can_edit !== false && <div className="flex gap-1">
                 <button type="button" className="btn-ghost btn-sm" onClick={() => setEdit(u)} aria-label={`Editar ${u.name}`}><Pencil className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">Editar</span></button>
                 {u.id !== me?.id && <button type="button" className="btn-ghost btn-sm" onClick={() => doReset(u)} aria-label={`Gerar nova senha para ${u.name}`}><KeyRound className="h-4 w-4" aria-hidden="true" /><span className="hidden sm:inline">Nova senha</span></button>}
-              </div>
+              </div>}
             </li>
           ))}
         </ul>
       )}
-      <InviteModal open={invite} onClose={() => setInvite(false)} roles={roleOptions} catalog={catalog} onSaved={reload} />
+      <InviteModal open={invite} company={companies.some((c) => c.id === company) ? company : null} onClose={() => { setInvite(false); if (company) { const p = new URLSearchParams(params); p.delete('convidar'); setParams(p, { replace: true }); } }} roles={roleOptions} catalog={catalog} onSaved={reload} />
       <EditModal open={!!edit} onClose={() => setEdit(null)} user={edit} roles={roleOptions} catalog={catalog} onSaved={reload} isSelf={edit?.id === me?.id} />
       <Modal open={!!reset} onClose={() => setReset(null)} title="O e-mail não saiu: repasse a senha provisória" footer={<button type="button" className="btn-primary" onClick={() => setReset(null)}>Já copiei, fechar</button>}>
         {reset && <TempPassword password={reset.password} email={reset.email} />}

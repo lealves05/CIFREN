@@ -4,7 +4,7 @@ import { z } from 'zod';
 import ExcelJS from 'exceljs';
 import { orgTx } from '../db.js';
 import { HttpError, parse, notFound, uuidParam, isUuid, today, likeEsc, round2 } from '../util.js';
-import { need, can, assertCompany, companyAllowed } from '../auth.js';
+import { need, can, assertCompany, companyAllowed, needAllCompanies } from '../auth.js';
 import { audit } from '../audit.js';
 import { settleTitle } from './titles.js';
 import { rustenCredit } from '../lib/rusten.js';
@@ -95,7 +95,7 @@ members.get('/settings', need('associados.visualizar', 'associados.configurar'),
   });
   res.json(out);
 });
-members.put('/settings', need('associados.configurar'), async (req, res) => {
+members.put('/settings', need('associados.configurar'), needAllCompanies, async (req, res) => {
   const d = parse(z.object({
     remind_before_days: z.coerce.number().int().min(0).max(15).optional(),
     remind_after_days: z.array(z.coerce.number().int().min(1).max(365)).max(8).optional().transform((v) => v && [...new Set(v)].sort((a, b) => a - b)),
@@ -118,7 +118,7 @@ members.put('/settings', need('associados.configurar'), async (req, res) => {
   });
   res.json({ ok: true });
 });
-members.post('/settings/test-whatsapp', need('associados.configurar'), async (req, res) => {
+members.post('/settings/test-whatsapp', need('associados.configurar'), needAllCompanies, async (req, res) => {
   const d = parse(z.object({ to: z.string().refine((v) => normPhone(v), 'número inválido') }), req.body);
   await orgTx(req.orgId, async (db) => {
     const s = await memberSettings(db);
@@ -182,7 +182,7 @@ members.get('/fees', need('associados.visualizar', 'associados.gerenciar'), asyn
 });
 const feeSchema = z.object({ amount: z.coerce.number().positive('informe o valor').max(1e9).transform(round2), effective_month: monthStr.optional(), notes: optText(200) });
 /** Novo valor: vale a partir do próximo mês (ou de um mês futuro escolhido); os meses anteriores não mudam. O 1º valor pode valer desde qualquer mês. */
-members.post('/fees', need('associados.gerenciar'), async (req, res) => {
+members.post('/fees', need('associados.gerenciar'), needAllCompanies, async (req, res) => {
   const d = parse(feeSchema, req.body);
   const out = await orgTx(req.orgId, async (db) => {
     const table = await feeTable(db);
@@ -201,7 +201,7 @@ members.post('/fees', need('associados.gerenciar'), async (req, res) => {
   res.status(201).json(out);
 });
 /** Corrigir um valor já lançado (valor, mês ou observação): recalcula as mensalidades em aberto e sem pagamento desde o mês afetado. */
-members.put('/fees/:fid', need('associados.gerenciar'), async (req, res) => {
+members.put('/fees/:fid', need('associados.gerenciar'), needAllCompanies, async (req, res) => {
   const d = parse(feeSchema.partial(), req.body);
   const out = await orgTx(req.orgId, async (db) => {
     const f = await db.one('select * from member_fees where id=$1 for update', [uuidParam(req.params.fid)]);
@@ -218,7 +218,7 @@ members.put('/fees/:fid', need('associados.gerenciar'), async (req, res) => {
   });
   res.json(out);
 });
-members.delete('/fees/:fid', need('associados.gerenciar'), async (req, res) => {
+members.delete('/fees/:fid', need('associados.gerenciar'), needAllCompanies, async (req, res) => {
   const out = await orgTx(req.orgId, async (db) => {
     const f = await db.one('select * from member_fees where id=$1 for update', [uuidParam(req.params.fid)]);
     if (!f) throw notFound('Valor não encontrado.');

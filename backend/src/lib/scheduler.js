@@ -5,6 +5,8 @@ import { today } from '../util.js';
 import { runRecurring } from './recurring.js';
 import { notifyPerm } from './notify.js';
 import { smtpConfig, sendMail } from '../routes/settings.js';
+import { taxAlerts } from './accountant.js';
+import { refreshRadar } from './radar.js';
 import { runMembers, weeklyReport } from './members.js';
 
 const PAID = `coalesce((select sum(s.amount) from settlements s where s.title_id=t.id and s.reversed_at is null), 0)`;
@@ -46,9 +48,11 @@ export async function tick() {
   const now = new Date();
   const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hour12: false }).format(now)) % 24;
   const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', weekday: 'short' }).format(now));
+  await refreshRadar().catch((e) => console.warn('[radar]', e.message)); // no máximo uma vez a cada 12 h
   for (const o of orgs) {
     try {
       await orgTx(o.id, async (db) => { await runRecurring(db); await dueAlerts(db); });
+      await orgTx(o.id, (db) => taxAlerts(db)).catch((e) => console.warn('[contador]', e.message));
       // associados: gera as mensalidades e manda os avisos (envio que falha fica registrado como falha e não derruba os outros)
       await orgTx(o.id, (db) => runMembers(db, { hour }));
       await orgTx(o.id, (db) => weeklyReport(db, { hour, weekday, orgName: o.name })).catch((e) => console.warn('[relatorio associados]', e.message));

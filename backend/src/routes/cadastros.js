@@ -4,6 +4,16 @@ import { z } from 'zod';
 import { orgTx } from '../db.js';
 import { HttpError, parse, notFound, uuidParam, isUuid, likeEsc, today } from '../util.js';
 import { need, can, assertCompany } from '../auth.js';
+
+/** Empresas donas do cadastro; null = sem dono definido. Quem tem visão limitada só usa as dele. */
+const companyIds = z.array(z.string().refine(isUuid, 'empresa inválida')).max(200).nullable().optional().transform((v) => (v ? [...new Set(v)] : v));
+async function checkCompanies(db, req, d) {
+  if (req.companyScope && !d.company_ids?.length) delete d.company_ids; // o banco preenche com as empresas da pessoa
+  if (!d.company_ids) return;
+  if (!d.company_ids.length) { d.company_ids = null; return; }
+  if ((await db.one('select count(*)::int as n from companies where id = any($1::uuid[])', [d.company_ids])).n !== d.company_ids.length) throw new HttpError(400, 'Empresa inválida.');
+}
+const SHARED = 'Cadastro não encontrado ou usado também por outras empresas. Peça a alteração a quem administra o grupo.';
 import { audit } from '../audit.js';
 
 const actor = (req) => ({ id: req.user.id, name: req.user.name });
@@ -14,16 +24,21 @@ const money = z.coerce.number().finite().refine((v) => Math.abs(v) < 1e13, 'valo
 /**
  * CRUD simples com arquivamento (DELETE = active=false). `fields` = colunas graváveis; `entity` = nome na auditoria.
  */
+const own = (req, x) => { // para quem tem visão limitada: não revela com quais outras empresas o cadastro é dividido
+  if (!req.companyScope) return x; const mine = !!x.company_ids?.length && x.company_ids.every((c) => req.companyScope.includes(c));
+  return { ...x, company_ids: x.company_ids?.filter((c) => req.companyScope.includes(c)) || null, can_edit: mine, ...(!mine && 'notes' in x ? { notes: null } : {}) };
+};
 function simpleCrud({ table, entity, label, schema, fields, list, cols, mask = (_req, x) => x }) {
   const r = Router();
   r.get('/', need('cadastros.visualizar', 'cadastros.gerenciar', 'financeiro.titulos.visualizar'), async (req, res) => {
     const items = await orgTx(req.orgId, (db) => list(db, req.query));
-    res.json({ items: items.map((x) => mask(req, x)) });
+    res.json({ items: items.map((x) => mask(req, own(req, x))) });
   });
   r.post('/', need('cadastros.gerenciar'), async (req, res) => {
-    const d = parse(schema, req.body);
-    const keys = fields.filter((k) => d[k] !== undefined);
+    const d = parse(schema.extend({ company_ids: companyIds }), req.body);
     const row = await orgTx(req.orgId, async (db) => {
+      await checkCompanies(db, req, d);
+      const keys = [...fields, 'company_ids'].filter((k) => d[k] !== undefined);
       const x = await db.one(`insert into ${table} (org_id, ${keys.join(',')}) values ($1, ${keys.map((_, i) => `$${i + 2}`).join(',')}) returning ${cols}`,
         [req.orgId, ...keys.map((k) => d[k])]);
       await audit(db, { actor: actor(req), req, action: `${entity}.criado`, entity, entityId: x.id, summary: `${label} ${x.name}` });
@@ -33,12 +48,13 @@ function simpleCrud({ table, entity, label, schema, fields, list, cols, mask = (
   });
   r.put('/:id', need('cadastros.gerenciar'), async (req, res) => {
     const id = uuidParam(req.params.id);
-    const d = parse(schema.partial().extend({ active: z.boolean().optional() }), req.body);
-    const keys = [...fields, 'active'].filter((k) => d[k] !== undefined);
-    if (!keys.length) throw new HttpError(400, 'Nada para alterar.');
+    const d = parse(schema.partial().extend({ active: z.boolean().optional(), company_ids: companyIds }), req.body);
     const row = await orgTx(req.orgId, async (db) => {
+      await checkCompanies(db, req, d);
+      const keys = [...fields, 'active', 'company_ids'].filter((k) => d[k] !== undefined);
+      if (!keys.length) throw new HttpError(400, 'Nada para alterar.');
       const x = await db.one(`update ${table} set ${keys.map((k, i) => `${k}=$${i + 2}`).join(',')} where id=$1 returning ${cols}`, [id, ...keys.map((k) => d[k])]);
-      if (!x) throw notFound();
+      if (!x) throw notFound(SHARED);
       await audit(db, { actor: actor(req), req, action: `${entity}.alterado`, entity, entityId: id, summary: `${label} ${x.name}`, data: d });
       return x;
     });
@@ -48,7 +64,7 @@ function simpleCrud({ table, entity, label, schema, fields, list, cols, mask = (
     const id = uuidParam(req.params.id);
     await orgTx(req.orgId, async (db) => {
       const x = await db.one(`update ${table} set active=false where id=$1 returning name`, [id]);
-      if (!x) throw notFound();
+      if (!x) throw notFound(SHARED);
       await audit(db, { actor: actor(req), req, action: `${entity}.arquivado`, entity, entityId: id, summary: `${label} ${x.name} arquivado` });
     });
     res.json({ ok: true });
@@ -73,7 +89,7 @@ export const maskCounterparty = (req, x) => (can(req, 'cadastros.dados_sensiveis
   : { ...x, document: x.document ? maskDoc(x.document) : x.document, email: x.email ? maskEmail(x.email) : x.email, phone: x.phone ? maskPhone(x.phone) : x.phone, masked: true });
 export const counterparties = simpleCrud({
   table: 'counterparties', entity: 'counterparty', label: 'Cadastro', mask: maskCounterparty,
-  cols: 'id, kind, name, document, email, phone, notes, active',
+  cols: 'id, kind, name, document, email, phone, notes, active, company_ids',
   fields: ['kind', 'name', 'document', 'email', 'phone', 'notes'],
   schema: z.object({
     kind: z.enum(['cliente', 'fornecedor', 'ambos']).default('ambos'),
@@ -85,7 +101,7 @@ export const counterparties = simpleCrud({
     const p = []; const w = [activeFilter(qs.active)];
     if (qs.q) { p.push(`%${likeEsc(String(qs.q).slice(0, 80))}%`); w.push(`(name ilike $${p.length} or document ilike $${p.length} or email ilike $${p.length})`); }
     if (['cliente', 'fornecedor'].includes(qs.kind)) { p.push(qs.kind); w.push(`kind in ($${p.length}, 'ambos')`); }
-    return db.all(`select id, kind, name, document, email, phone, notes, active from counterparties where ${w.join(' and ')} order by lower(name) limit 500`, p);
+    return db.all(`select id, kind, name, document, email, phone, notes, active, company_ids from counterparties where ${w.join(' and ')} order by lower(name) limit 500`, p);
   },
 });
 
@@ -96,8 +112,8 @@ const categorySchema = z.object({ name: z.string().trim().min(1, 'informe o nome
   parent_id: z.string().optional().nullable().refine((v) => !v || isUuid(v), 'categoria-mãe inválida').transform((v) => v || null) });
 export const categories = simpleCrud({
   table: 'categories', entity: 'category', label: 'Categoria',
-  cols: 'id, name, type, parent_id, dre_group, active', fields: ['name', 'type', 'parent_id', 'dre_group'], schema: categorySchema,
-  list: (db, qs) => db.all(`select id, name, type, parent_id, dre_group, active from categories where ${activeFilter(qs.active)} order by type, lower(name)`),
+  cols: 'id, name, type, parent_id, dre_group, active, company_ids', fields: ['name', 'type', 'parent_id', 'dre_group'], schema: categorySchema,
+  list: (db, qs) => db.all(`select id, name, type, parent_id, dre_group, active, company_ids from categories where ${activeFilter(qs.active)} order by type, lower(name)`),
 });
 // a categoria-mãe precisa existir na organização e ter o mesmo tipo (a RLS já esconde as de outras organizações)
 const checkParent = async (req, _res, next) => {
@@ -118,8 +134,8 @@ categoriesRouter.use(categories);
 // ---------------- centros de custo ----------------
 export const costCenters = simpleCrud({
   table: 'cost_centers', entity: 'cost_center', label: 'Centro de custo',
-  cols: 'id, name, active', fields: ['name'], schema: z.object({ name: z.string().trim().min(1, 'informe o nome').max(80) }),
-  list: (db, qs) => db.all(`select id, name, active from cost_centers where ${activeFilter(qs.active)} order by lower(name)`),
+  cols: 'id, name, active, company_ids', fields: ['name'], schema: z.object({ name: z.string().trim().min(1, 'informe o nome').max(80) }),
+  list: (db, qs) => db.all(`select id, name, active, company_ids from cost_centers where ${activeFilter(qs.active)} order by lower(name)`),
 });
 
 // ---------------- contas ----------------
@@ -139,7 +155,7 @@ const accountSchema = z.object({
   opening_balance: money.optional(), opening_date: dateStr.optional(),
 });
 accounts.get('/', need('cadastros.visualizar', 'contas.gerenciar', 'financeiro.titulos.visualizar', 'financeiro.painel.visualizar'), async (req, res) => {
-  const p = []; const w = [`a.${activeFilter(req.query.active)}`];
+  const p = []; const w = [activeFilter(req.query.active).replace('active', 'a.active')];
   if (req.companyScope) { p.push(req.companyScope); w.push(`a.company_id = any($${p.length}::uuid[])`); }
   if (isUuid(req.query.company_id)) { p.push(req.query.company_id); w.push(`a.company_id = $${p.length}`); }
   const items = await orgTx(req.orgId, (db) => db.all(`select ${ACCOUNT_COLS} from bank_accounts a where ${w.join(' and ')} order by a.type, lower(a.name)`, p));

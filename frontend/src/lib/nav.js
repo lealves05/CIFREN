@@ -2,8 +2,11 @@ import {
   LayoutDashboard, ArrowUpFromLine, ArrowDownToLine, FolderOpen, Building2, Users, ShieldCheck, UserRound,
   Wallet, ClipboardCheck, Landmark, Repeat, ShoppingCart, Receipt, FileText, BarChart3, LineChart, Table2,
   Target, AlarmClock, Download, Sparkles, Settings, Plug, Bot, Bell, Lock, Scale, Map as MapIcon, ShoppingBag, HandCoins, LifeBuoy, PiggyBank,
+  Calculator, CalendarCheck, Radar, UsersRound, Search, FileBadge, Cable, ChartColumn, Coins,
 } from 'lucide-react';
 import { P, APPROVER_PERMS } from './permissions';
+
+const TAX = [P.taxView, P.taxManage];
 
 /**
  * Menu em grupos. Cada item: rota, rótulo, ícone, permissões (qualquer uma libera; null = todos)
@@ -11,6 +14,23 @@ import { P, APPROVER_PERMS } from './permissions';
  */
 export const NAV_GROUPS = [
   { key: 'inicio', items: [{ to: '/', label: 'Início', short: 'Início', icon: LayoutDashboard, perms: [P.dashboard], end: true, module: 'financeiro' }] },
+  {
+    key: 'contador', label: 'Contador', icon: Calculator,
+    items: [
+      { to: '/contador', label: 'Meu contador', short: 'Contador', icon: Calculator, end: true, perms: TAX, module: 'contador' },
+      { to: '/contador/painel', label: 'Painel', short: 'Painel', icon: ChartColumn, perms: TAX, module: 'contador' },
+      { to: '/contador/guias', label: 'Guias e obrigações', short: 'Guias', icon: CalendarCheck, perms: TAX, module: 'contador' },
+      { to: '/contador/demonstrativos', label: 'Demonstrativos', short: 'Balanço', icon: Table2, perms: [P.dre, P.reportsView], module: 'contador' },
+      { to: '/contador/regime', label: 'Regime tributário', short: 'Regime', icon: Scale, perms: TAX, module: 'contador' },
+      { to: '/contador/folha', label: 'Folha e pró-labore', short: 'Folha', icon: Coins, perms: TAX, module: 'contador' },
+      { to: '/contador/cnae', label: 'CNAE e atividades', short: 'CNAE', icon: Search, perms: TAX, module: 'contador' },
+      { to: '/contador/documentos', label: 'Certidões e licenças', short: 'Certidões', icon: FileBadge, perms: TAX, module: 'contador' },
+      { to: '/contador/radar', label: 'Radar da lei', short: 'Radar', icon: Radar, perms: TAX, module: 'contador' },
+      { to: '/contador/equipe', label: 'Equipe de contadores', short: 'Equipe', icon: UsersRound, perms: TAX, module: 'contador' },
+      { to: '/contador/fontes', label: 'Fontes e autorizações', short: 'Fontes', icon: Cable, perms: TAX, module: 'contador' },
+      { to: '/contador/perfil', label: 'Perfil da empresa', short: 'Perfil', icon: Building2, perms: TAX, module: 'contador' },
+    ],
+  },
   {
     key: 'financeiro', label: 'Financeiro', icon: Wallet,
     items: [

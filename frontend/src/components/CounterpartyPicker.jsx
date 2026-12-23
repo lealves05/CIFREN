@@ -12,7 +12,7 @@ import { cx, Spinner } from './ui';
  * value: { id, name } | null
  */
 export default function CounterpartyPicker({ kind, value, onChange, label }) {
-  const { can } = useAuth();
+  const { can, companyId } = useAuth();
   const canCreate = can(P.registryManage);
   const id = useId();
   const listId = `${id}-list`;
@@ -54,7 +54,7 @@ export default function CounterpartyPicker({ kind, value, onChange, label }) {
     if (name.length < 2) { setError('Digite o nome com pelo menos 2 letras.'); return; }
     setSaving(true); setError('');
     try {
-      const res = await api.post('/counterparties', { kind, name, document: newDoc || undefined });
+      const res = await api.post('/counterparties', { kind, name, document: newDoc || undefined, company_ids: companyId ? [companyId] : undefined });
       const newId = res?.id ?? res?.item?.id;
       if (!newId) throw new Error('Cadastro feito, mas não recebemos o identificador. Busque pelo nome.');
       pick({ id: newId, name: res?.name || res?.item?.name || name });
