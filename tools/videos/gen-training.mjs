@@ -1,16 +1,19 @@
 // Gera frontend/src/lib/training.js (lista completa, com o texto das falas para a busca) e training-help.js (só as rotas, para o link "Aula" do topo)
 // a partir do roteiro (lessons.mjs) e das durações finais dos vídeos; só entram as aulas cujo vídeo já está em frontend/public/treinamento.
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { LESSONS, MODULES } from './lessons.mjs';
 const PUB = fileURLToPath(new URL('../../frontend/public/treinamento', import.meta.url));
 const LIB = fileURLToPath(new URL('../../frontend/src/lib', import.meta.url));
+/** Marca do arquivo: muda o endereço quando a aula é regravada, para o navegador e o Cloudflare não mostrarem o vídeo antigo. */
+const ver = (f) => crypto.createHash('sha1').update(fs.readFileSync(`${PUB}/${f}.mp4`)).digest('hex').slice(0, 8);
 const dur = (f) => {
   try { return Math.round(Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', `${PUB}/${f}.mp4`], { stdio: ['ignore', 'pipe', 'ignore'] }).toString())); } catch { return 60; }
 };
 const chunks = (say) => (Array.isArray(say) ? say : say ? [say] : []);
-const fresh = LESSONS.filter((l) => fs.existsSync(`${PUB}/${l.file}.mp4`)).map((l) => ({ n: l.n, file: l.file, mod: l.mod, s: dur(l.file), title: l.title, routes: l.routes, desc: l.desc, learn: l.learn,
+const fresh = LESSONS.filter((l) => fs.existsSync(`${PUB}/${l.file}.mp4`)).map((l) => ({ n: l.n, file: l.file, mod: l.mod, s: dur(l.file), v: ver(l.file), title: l.title, routes: l.routes, desc: l.desc, learn: l.learn,
   text: l.steps.flatMap((s) => chunks(s.say)).join(' ') }));
 const nums = fresh.map((l) => l.n);
 if (new Set(nums).size !== nums.length) throw new Error('número de aula repetido');
@@ -25,10 +28,10 @@ export const LESSONS = ${JSON.stringify(lessons, null, 2)};
 
 export const TOTAL_SECONDS = ${total};
 
-export const videoUrl = (l) => \`/treinamento/\${l.file}.mp4\`;
-export const posterUrl = (l) => \`/treinamento/\${l.file}-capa.jpg\`;
-export const thumbUrl = (l) => \`/treinamento/\${l.file}.jpg\`;
-export const captionsUrl = (l) => \`/treinamento/\${l.file}.vtt\`;
+export const videoUrl = (l) => \`/treinamento/\${l.file}.mp4?v=\${l.v}\`;
+export const posterUrl = (l) => \`/treinamento/\${l.file}-capa.jpg?v=\${l.v}\`;
+export const thumbUrl = (l) => \`/treinamento/\${l.file}.jpg?v=\${l.v}\`;
+export const captionsUrl = (l) => \`/treinamento/\${l.file}.vtt?v=\${l.v}\`;
 export const fmtDur = (s) => \`\${Math.floor(s / 60)}:\${String(Math.floor(s % 60)).padStart(2, '0')}\`;
 `;
 fs.writeFileSync(`${LIB}/training.js`, src);

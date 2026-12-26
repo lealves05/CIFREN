@@ -46,6 +46,7 @@ export const LESSONS = [
     "file": "01-conhecendo-o-cifren",
     "mod": "inicio",
     "s": 93,
+    "v": "34a2b407",
     "title": "Conhecendo o CIFREN",
     "routes": [
       "/"
@@ -63,6 +64,7 @@ export const LESSONS = [
     "file": "02-contas-bancarias-e-cadastros",
     "mod": "inicio",
     "s": 102,
+    "v": "bbc10e8d",
     "title": "Contas bancárias, fornecedores e categorias",
     "routes": [
       "/cadastros"
@@ -80,6 +82,7 @@ export const LESSONS = [
     "file": "03-contas-a-pagar",
     "mod": "financeiro",
     "s": 109,
+    "v": "e812682c",
     "title": "Contas a pagar: lançar, parcelar e dar baixa",
     "routes": [
       "/pagar"
@@ -97,6 +100,7 @@ export const LESSONS = [
     "file": "04-contas-a-receber",
     "mod": "financeiro",
     "s": 61,
+    "v": "10ebcda2",
     "title": "Contas a receber: lançar e receber",
     "routes": [
       "/receber"
@@ -114,6 +118,7 @@ export const LESSONS = [
     "file": "05-alcadas-e-aprovacoes",
     "mod": "financeiro",
     "s": 89,
+    "v": "355cfdb2",
     "title": "Alçadas e aprovações: quem autoriza o pagamento",
     "routes": [
       "/aprovacoes",
@@ -132,6 +137,7 @@ export const LESSONS = [
     "file": "06-conciliacao-bancaria",
     "mod": "banco",
     "s": 87,
+    "v": "fbb36352",
     "title": "Conciliação bancária: conferir o extrato",
     "routes": [
       "/conciliacao"
@@ -149,6 +155,7 @@ export const LESSONS = [
     "file": "07-associados-e-mensalidades",
     "mod": "associados",
     "s": 83,
+    "v": "fd7346b9",
     "title": "Associados e mensalidades",
     "routes": [
       "/associados"
@@ -166,6 +173,7 @@ export const LESSONS = [
     "file": "08-recorrentes-e-previsao",
     "mod": "financeiro",
     "s": 86,
+    "v": "d5d38d18",
     "title": "Recorrentes e previsão: as contas de todo mês",
     "routes": [
       "/recorrentes"
@@ -183,6 +191,7 @@ export const LESSONS = [
     "file": "09-compras",
     "mod": "compras",
     "s": 96,
+    "v": "89394af0",
     "title": "Compras: da solicitação à conta a pagar",
     "routes": [
       "/compras"
@@ -200,6 +209,7 @@ export const LESSONS = [
     "file": "10-despesas-e-reembolsos",
     "mod": "compras",
     "s": 67,
+    "v": "8927d6ab",
     "title": "Despesas e reembolsos",
     "routes": [
       "/despesas"
@@ -217,6 +227,7 @@ export const LESSONS = [
     "file": "11-documentos-e-boletos",
     "mod": "compras",
     "s": 68,
+    "v": "7a69c462",
     "title": "Documentos: lançar a conta pelo boleto",
     "routes": [
       "/documentos"
@@ -234,6 +245,7 @@ export const LESSONS = [
     "file": "12-relatorios-fluxo-dre-inadimplencia",
     "mod": "relatorios",
     "s": 73,
+    "v": "87a0f6b1",
     "title": "Relatórios: fluxo de caixa, DRE e inadimplência",
     "routes": [
       "/relatorios"
@@ -251,6 +263,7 @@ export const LESSONS = [
     "file": "13-usuarios-e-perfis",
     "mod": "config",
     "s": 62,
+    "v": "bb30d940",
     "title": "Usuários e perfis: quem pode o quê",
     "routes": [
       "/usuarios"
@@ -268,6 +281,7 @@ export const LESSONS = [
     "file": "14-suporte-e-assistente",
     "mod": "config",
     "s": 67,
+    "v": "3f77c035",
     "title": "Suporte: vídeo-aulas e o assistente",
     "routes": [
       "/suporte"
@@ -285,6 +299,7 @@ export const LESSONS = [
     "file": "15-contador-perfil-da-empresa",
     "mod": "contador",
     "s": 99,
+    "v": "9d05107a",
     "title": "Contador: conte como é a sua empresa",
     "routes": [
       "/contador/perfil"
@@ -302,6 +317,7 @@ export const LESSONS = [
     "file": "16-contador-o-que-fazer-hoje",
     "mod": "contador",
     "s": 78,
+    "v": "164c1e08",
     "title": "Contador: o que fazer hoje, painel e equipe",
     "routes": [
       "/contador",
@@ -321,6 +337,7 @@ export const LESSONS = [
     "file": "17-contador-guias-e-obrigacoes",
     "mod": "contador",
     "s": 87,
+    "v": "cdd18e84",
     "title": "Contador: guias, do cálculo ao pagamento",
     "routes": [
       "/contador/guias"
@@ -338,6 +355,7 @@ export const LESSONS = [
     "file": "18-contador-regime-folha-e-cnae",
     "mod": "contador",
     "s": 77,
+    "v": "8f2ad106",
     "title": "Contador: regime, folha e CNAE",
     "routes": [
       "/contador/regime",
@@ -357,6 +375,7 @@ export const LESSONS = [
     "file": "19-contador-certidoes-radar-e-demonstrativos",
     "mod": "contador",
     "s": 76,
+    "v": "46243fff",
     "title": "Contador: certidões, radar da lei e demonstrativos",
     "routes": [
       "/contador/documentos",
@@ -377,6 +396,7 @@ export const LESSONS = [
     "file": "20-varias-empresas",
     "mod": "config",
     "s": 70,
+    "v": "afca142f",
     "title": "Várias empresas: cada um só vê a sua",
     "routes": [
       "/empresas"
@@ -394,6 +414,7 @@ export const LESSONS = [
     "file": "21-financas-pessoais",
     "mod": "pessoal",
     "s": 98,
+    "v": "8e89731a",
     "title": "Finanças pessoais: o seu dinheiro, separado da empresa",
     "routes": [
       "/pessoal"
@@ -411,6 +432,7 @@ export const LESSONS = [
     "file": "22-conectar-os-sistemas-lorler",
     "mod": "config",
     "s": 93,
+    "v": "66dfe513",
     "title": "Conectar os sistemas LORLER com um código",
     "routes": [
       "/configuracoes/integracoes"
@@ -427,8 +449,8 @@ export const LESSONS = [
 
 export const TOTAL_SECONDS = 1821;
 
-export const videoUrl = (l) => `/treinamento/${l.file}.mp4`;
-export const posterUrl = (l) => `/treinamento/${l.file}-capa.jpg`;
-export const thumbUrl = (l) => `/treinamento/${l.file}.jpg`;
-export const captionsUrl = (l) => `/treinamento/${l.file}.vtt`;
+export const videoUrl = (l) => `/treinamento/${l.file}.mp4?v=${l.v}`;
+export const posterUrl = (l) => `/treinamento/${l.file}-capa.jpg?v=${l.v}`;
+export const thumbUrl = (l) => `/treinamento/${l.file}.jpg?v=${l.v}`;
+export const captionsUrl = (l) => `/treinamento/${l.file}.vtt?v=${l.v}`;
 export const fmtDur = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;

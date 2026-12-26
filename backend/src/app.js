@@ -26,7 +26,7 @@ import { contador } from './routes/contador.js';
 import { personalTax } from './routes/personalTax.js';
 import { personal } from './routes/personal.js';
 
-export const VERSION = process.env.CIFREN_VERSION || '2026.12-c';
+export const VERSION = process.env.CIFREN_VERSION || '2026.12-d';
 
 /** Enquanto a senha provisória não for trocada, só as rotas de conta funcionam. */
 function passwordChangeGate(req, _res, next) {
