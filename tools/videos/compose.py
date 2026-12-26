@@ -17,33 +17,98 @@ def ts(s):
     return f'{int(h):02d}:{int(m):02d}:{r:06.3f}'
 
 
-def caption_changes(src, fps=10, w=300, h=30):
-    """Instantes (s) em que a área central da legenda muda na gravação."""
-    import numpy as np
-    p = subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', src, '-vf', f'fps={fps},crop={w}:{h}:490:737,format=gray', '-f', 'rawvideo', '-'], capture_output=True, check=True)
-    a = np.frombuffer(p.stdout, dtype=np.uint8).reshape(-1, h, w).astype(np.int16)
-    d = np.abs(np.diff(a, axis=0)).mean(axis=(1, 2))
-    out = []
-    for i, v in enumerate(d):
-        t = (i + 1) / fps
-        if v > 6 and (not out or t - out[-1] > 0.6):
-            out.append(t)
-    return out
-
-
 def sync(tl, src):
-    """Troca o instante de relógio de cada fala pelo instante em que a legenda aparece no vídeo."""
-    ch = caption_changes(src)
-    off, used = 0.0, -1.0
-    for c in tl['cues']:
-        pred = c['at'] + off
-        cand = [t for t in ch if t > used + 0.3 and pred - 0.8 <= t <= pred + 4.0]
-        if cand:
-            t = min(cand, key=lambda x: abs(x - pred - 0.3))
-            off, used = t - c['at'], t
-        c['at'] = c['at'] + off
-    tl['end'] = tl['end'] + off
-    print(f'  sincronia: atraso final do vídeo {off:.1f}s')
+    """Troca o instante de relógio de cada fala pelo instante em que a legenda aparece no vídeo (lê a legenda na imagem)."""
+    import re, tempfile, unicodedata
+    import numpy as np
+    FPS, X, Y, W, H = 8, 80, 280, 1120, 512
+    norm = lambda s: set(w for w in re.sub(r'[^a-z0-9 ]', ' ', unicodedata.normalize('NFD', s.lower()).encode('ascii', 'ignore').decode()).split() if len(w) > 2)
+    cues = tl['cues']
+    words = [norm(c['text']) for c in cues]
+    with tempfile.NamedTemporaryFile(dir='/tmp') as f:
+        subprocess.run(['ffmpeg', '-y', '-loglevel', 'error', '-i', src, '-vf', f'fps={FPS},crop={W}:{H}:{X}:{Y},format=gray', '-f', 'rawvideo', f.name], check=True)
+        a = np.memmap(f.name, dtype=np.uint8, mode='r').reshape(-1, H, W)
+        n, memo = len(a), {}
+
+        def ocr(img):
+            b = np.where(img > 185, 0, 255).astype(np.uint8)
+            r = subprocess.run(['tesseract', '-', '-', '--psm', '6', '-l', 'por'], input=b'P5\n%d %d\n255\n' % (b.shape[1], b.shape[0]) + b.tobytes(), capture_output=True, env={**os.environ, 'OMP_THREAD_LIMIT': '1'})
+            return norm(r.stdout.decode('utf-8', 'ignore'))
+
+        def which(k):
+            """Índice da fala escrita no quadro k (-1: nenhuma)."""
+            k = max(0, min(n - 1, k))
+            if k not in memo:
+                memo[k] = -1
+                for top in (330, 0):
+                    got = ocr(a[k][top:])
+                    sc = [len(w & got) / max(1, len(w)) for w in words]
+                    i = int(np.argmax(sc))
+                    if sc[i] >= 0.78:
+                        memo[k] = i
+                        break
+            return memo[k]
+        # trechos em que a faixa da legenda não muda: uma leitura por trecho
+        cut = [0]
+        for k in range(1, n):
+            if np.abs(a[k][330:, 100:1020:2].astype(np.int16) - a[k - 1][330:, 100:1020:2]).mean() > 0.7:
+                cut.append(k)
+        found, last = {}, -1
+        for k0, k1 in zip(cut, cut[1:] + [n]):
+            if k1 - k0 < 3:
+                continue
+            for k in (k0 + (k1 - k0) // 2, k1 - 1):
+                i = which(k)
+                if i >= 0:
+                    break
+            if i > last:
+                found[i], last = k0 / FPS, i
+        del a
+    off, miss = 0.0, []
+    for i, c in enumerate(cues):
+        if i in found:
+            off = found[i] - c['at']
+        else:
+            miss.append(i)
+        c['at'] = max(c['at'] + off, cues[i - 1]['at'] + 0.3 if i else 0)
+    tl['end'] = max(tl['end'] + off, cues[-1]['at'] + durs[cues[-1]['id']] + 0.8)
+    print(f"  sincronia: atraso final do vídeo {off:.1f}s; legendas não lidas: {len(miss)}" + (f" ({', '.join(cues[i]['id'] for i in miss)})" if miss else ''))
+
+
+MAX_GAP = float(os.environ.get('MAX_GAP', '2.4'))  # silêncio máximo entre duas falas (s): o que passar é acelerado
+
+
+def retime(cues, start, end):
+    """Novo relógio do vídeo: acelera as pausas longas e desacelera o trecho em que a legenda ficou menos tempo que a fala.
+    Devolve (expressão setpts, função tempo antigo -> novo)."""
+    pts = [(0.0, 0.0)]  # (tempo gravado, tempo novo)
+
+    def go(old, dur):
+        if old > pts[-1][0] + 0.01:
+            pts.append((old, pts[-1][1] + dur))
+    first = cues[0]['at'] - start
+    go(first, min(first, 0.6))
+    for i, c in enumerate(cues):
+        a = c['at'] - start
+        b = (cues[i + 1]['at'] if i + 1 < len(cues) else end) - start
+        d = durs[c['id']]
+        last = i + 1 == len(cues)
+        need, most = d + (0.9 if last else 0.3), (1.2 if last else MAX_GAP)
+        if b - a < need:
+            go(b, need)
+        elif b - a - d - 0.35 > most:
+            go(a + d + 0.35, d + 0.35)
+            go(b, most)
+        else:
+            go(b, b - a)
+
+    def new(t):
+        for (o0, n0), (o1, n1) in zip(pts, pts[1:]):
+            if t <= o1:
+                return n0 + (t - o0) * (n1 - n0) / (o1 - o0)
+        return pts[-1][1]
+    expr = '+'.join(f'{(n1 - n0) / (o1 - o0):.5f}*(clip(T,{o0:.3f},{o1:.3f})-{o0:.3f})' for (o0, n0), (o1, n1) in zip(pts, pts[1:]))
+    return expr, new
 
 
 def compose(name, do_sync=False):
@@ -54,17 +119,23 @@ def compose(name, do_sync=False):
     start, end = tl['start'], tl['end']
     length = end - start
     cues = [c for c in tl['cues'] if c['at'] >= start - 0.5]
+    expr, new = retime(cues, start, end)
+    for c, x in [(c, new(c['at'] - start)) for c in cues]:
+        c['at'] = start + x
+    length = new(length)
+    end = start + length
     args = ['ffmpeg', '-y', '-loglevel', 'error', '-ss', f'{start:.3f}', '-i', src]
     flt = []
     for i, c in enumerate(cues):
         args += ['-i', os.path.join(TTS, f"{c['id']}.wav")]
         d = max(0, int((c['at'] - start) * 1000))
         flt.append(f'[{i + 1}:a]aresample=48000,adelay={d}|{d}[a{i}]')
+    flt.append(f"[0:v]setpts='({expr})/TB',fps=25,tpad=stop_mode=clone:stop_duration=30[vout]")
     flt.append(''.join(f'[a{i}]' for i in range(len(cues))) + f'amix=inputs={len(cues)}:normalize=0:dropout_transition=0,'
                'loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[aout]')
     out = os.path.join(OUT, f'{name}.mp4')
-    args += ['-filter_complex', ';'.join(flt), '-map', '0:v', '-map', '[aout]', '-r', '25',
-             '-c:v', 'libx264', '-preset', 'medium', '-crf', '27', '-pix_fmt', 'yuv420p', '-tune', 'stillimage',
+    args += ['-filter_complex', ';'.join(flt), '-map', '[vout]', '-map', '[aout]', '-r', '25',
+             '-c:v', 'libx264', '-preset', os.environ.get('PRESET', 'medium'), '-crf', '27', '-pix_fmt', 'yuv420p', '-tune', 'stillimage',
              '-c:a', 'aac', '-b:a', '80k', '-ac', '1', '-t', f'{length:.3f}', '-movflags', '+faststart', out]
     subprocess.run(args, check=True)
     # legendas / transcrição (WebVTT)

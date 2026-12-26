@@ -210,7 +210,7 @@ function helpers(page, api, tl, t0, base) {
     /** Selo "Passo n · assunto" no canto da tela (vazio = some). */
     async step(t) { await ensure(); await page.evaluate(([x]) => window.__av.step(x), [t || '']); },
     /** Cartão explicativo em tela cheia (mesmo visual da abertura); null fecha. */
-    async card(html) { await ensure(); if (html) await page.evaluate(() => window.__av.spot(null)); await page.evaluate(([x]) => window.__av.card(x), [html]); await sleep(html ? 450 : 650); },
+    async card(html) { await ensure(); if (html) await page.evaluate(() => window.__av.spot(null)); await page.evaluate(([x]) => { if (x) window.__av.spot(null); window.__av.card(x); }, [html]); await sleep(html ? 450 : 650); },
     async click(target, { wait = 700 } = {}) {
       const l = await h.spot(target, { pad: false }); if (!l) return false;
       await sleep(450); await page.evaluate(() => window.__av.click());

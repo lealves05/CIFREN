@@ -19,6 +19,7 @@ FIX = [(r'developers\.facebook\.com', 'dévelopers ponto feisbuque ponto com'), 
        (r'\bAPI\b', 'a pê í'), (r'\bCRM\b', 'cê érre ême'), (r'\bRCF\b', 'érre cê éfe'), (r'\bWhatsApp\b', 'uótsápi'), (r'\bControl\b', 'Contról'), (r'\bK\b', 'cá'),
        (r'\bOAuth2\b', 'ó áuti dois'), (r'\bOAuth\b', 'ó áuti'), (r'\bhttps\b', 'agá tê tê pê ésse'), (r'\bURL\b', 'u érre éle'), (r'\bJSON\b', 'djêisson'),
        (r'\bClient ID\b', 'cláienti ái dí'), (r'\bClient Secret\b', 'cláienti síkret'), (r'\bsecret\b', 'síkret'), (r'\btoken\b', 'tôquen'), (r'\bBearer\b', 'bérer')]
+FIX = [(r'\bANIBI\b', 'Aníbi'), (r'\bTORVEN\b', 'Tórven'), (r'\bAPOLVEN\b', 'Apolvén'), (r'\bORBI\b', 'Órbi'), (r'\bLORLER\b', 'Lórler'), (r'\bFGTS\b', 'éfe gê tê ésse'), (r'\bIPTU\b', 'í pê tê u'), (r'\bINSS\b', 'í ene ésse ésse'), (r'\bOS\b', 'ó ésse'), (r'\bQR Code\b', 'quiú ár côudi'), (r'\bPix\b', 'pics'), (r'\bCRC\b', 'cê érre cê')] + FIX
 k = None
 dpath = os.path.join(out, 'durations.json')
 durs = json.load(open(dpath)) if os.path.exists(dpath) else {}  # soma às durações das aulas já preparadas

@@ -1,3 +1,4 @@
+import { NEW_LESSONS } from './lessons-novas.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 // Roteiro das vídeo-aulas do CIFREN. Cada passo: act (o que acontece na tela) e say (falas = legendas, curtas: até ~2 linhas).
@@ -9,6 +10,8 @@ export const MODULES = [
   { key: 'associados', label: 'Associados e mensalidades' },
   { key: 'compras', label: 'Compras e despesas' },
   { key: 'relatorios', label: 'Relatórios' },
+  { key: 'contador', label: 'Contador' },
+  { key: 'pessoal', label: 'Finanças pessoais' },
   { key: 'config', label: 'Configurações e suporte' },
 ];
 
@@ -40,12 +43,12 @@ export async function seedBasics(api, h, { titles = true } = {}) {
   const out = { bank, cp, cat };
   if (!titles) return out;
   const mk = (kind, description, amount, days, who, catRe) => api('POST', '/titles', { kind, company_id: company, description, amount, due_date: inDays(days), counterparty_id: cp[who]?.id || null, category_id: cat(catRe || /./, kind === 'pagar' ? 'despesa' : 'receita') });
-  await mk('pagar', 'Conta de energia de outubro', 890.4, -3, 'Energia Exemplo S.A.', /Energia/);
+  await mk('pagar', 'Conta de energia', 890.4, -3, 'Energia Exemplo S.A.', /Energia/);
   await mk('pagar', 'Material de escritório', 312.9, 4, 'Papelaria Modelo Ltda', /Matéria-prima|Compras de merc/i);
   await mk('pagar', 'Honorários da contabilidade', 1200, 9, 'Contabilidade Exemplo', /Contador/);
-  await mk('receber', 'Aluguel do salão - novembro', 2500, -2, 'Escola Exemplo', /Prestação de serv/);
+  await mk('receber', 'Aluguel do salão', 2500, -2, 'Escola Exemplo', /Prestação de serv/);
   await mk('receber', 'Patrocínio do evento', 4000, 12, 'Clube Exemplo', /Outras receitas|Reembolsos|Rendimentos/);
-  const paid = await mk('pagar', 'Internet de outubro', 199.9, -12, 'Energia Exemplo S.A.', /Internet/);
+  const paid = await mk('pagar', 'Internet do mês', 199.9, -12, 'Energia Exemplo S.A.', /Internet/);
   const pid = paid?.ids?.[0];
   if (pid) await api('POST', `/titles/${pid}/settle`, { account_id: bank.id, paid_at: inDays(-12), amount: 199.9, method: 'pix' });
   return out;
@@ -195,7 +198,7 @@ export const LESSONS = [
       { act: async (h) => { await h.unspot(); const t = h.page.getByText('Próximos vencimentos', { exact: false }).first(); await h.center(t); await h.spot(t.locator('xpath=ancestor::*[contains(@class,"card")][1]')); },
         say: ['Logo abaixo, os próximos vencimentos. Clique numa conta para ver os detalhes ou dar baixa.'] },
       { tag: 'O menu', act: async (h) => { await h.unspot(); await h.top(); await h.spot(h.page.locator('nav').first()); },
-        say: ['O menu fica à esquerda, em grupos: Financeiro, Compras e despesas, Documentos, Relatórios e Configurações.'] },
+        say: ['O menu fica à esquerda, em grupos: Contador, Financeiro, Compras e despesas, Documentos, Relatórios e Configurações.', 'O grupo Contador reúne o que fazer hoje, as guias de imposto e as certidões. Tem aulas só dele.'] },
       { tag: 'Empresas', act: async (h) => { await h.unspot(); await h.spot(h.page.getByLabel('Filtrar por empresa')); },
         say: ['Tem mais de um CNPJ? No topo, escolha a empresa. Todas as empresas mostra o grupo inteiro.'] },
       { tag: 'Documentos e avisos', act: async (h) => { await h.unspot(); await h.spot(btn(h, 'Enviar documento')); },
@@ -214,7 +217,7 @@ export const LESSONS = [
         say: ['Antes de lançar contas, cadastre a conta do banco. Os fornecedores e clientes também podem ser cadastrados na hora de lançar.'] },
       { tag: 'Conta bancária', act: async (h) => { await h.card(null); await h.go('/cadastros?aba=contas'); await h.spot(btn(h, 'Nova conta')); await h.click(btn(h, 'Nova conta'), { wait: 900 }); await h.spot(h.dlg()); },
         say: ['No menu, abra Cadastros e a aba Contas bancárias. O Caixa já vem pronto. Clique em Nova conta.'] },
-      { act: async (h) => { await h.type(h.page.getByLabel('Nome da conta'), 'Banco Exemplo', { delay: 40 }); await h.type(h.page.getByLabel('Banco', { exact: true }), 'Banco Exemplo S.A.', { delay: 25 }); await h.type(h.page.getByLabel('Agência'), '0001'); await h.type(h.page.getByLabel('Número da conta'), '12345-6'); await h.type(h.page.getByLabel('Saldo inicial'), '1850000', { delay: 40 }); await h.type(h.page.getByLabel('Data do saldo inicial'), '01/11/2026'); await h.spot(h.page.getByLabel('Saldo inicial')); },
+      { act: async (h) => { await h.type(h.page.getByLabel('Nome da conta'), 'Banco Exemplo', { delay: 40 }); await h.type(h.page.getByLabel('Banco', { exact: true }), 'Banco Exemplo S.A.', { delay: 25 }); await h.type(h.page.getByLabel('Agência'), '0001'); await h.type(h.page.getByLabel('Número da conta'), '12345-6'); await h.type(h.page.getByLabel('Saldo inicial'), '1850000', { delay: 40 }); await h.type(h.page.getByLabel('Data do saldo inicial'), new Date(Date.now() - 60 * 86400000).toISOString().slice(0, 10).split('-').reverse().join('/')); await h.spot(h.page.getByLabel('Saldo inicial')); },
         say: ['Dê um nome, informe o banco, a agência e o número. Em Saldo inicial, o saldo do extrato no dia escolhido: é dele que o CIFREN parte.'] },
       { act: async (h) => { await h.unspot(); await h.click(h.dlg().getByRole('button', { name: 'Salvar' }), { wait: 1200 }); await h.spot(h.page.locator('main').getByText('Banco Exemplo', { exact: true }).first()); },
         say: ['Clique em Salvar. A conta aparece na lista, com o saldo.'] },
@@ -237,7 +240,7 @@ export const LESSONS = [
     steps: [
       { tag: 'Lançar', act: async (h) => { await h.go('/pagar'); await h.spot(btn(h, 'Novo')); await h.click(btn(h, 'Novo'), { wait: 1000 }); await h.spot(h.dlg()); },
         say: ['No menu, abra Contas a pagar. Aqui fica tudo o que a sua empresa precisa pagar. Clique em Novo.'] },
-      { act: async (h) => { const d = h.dlg(); await h.type(d.getByLabel('Descrição'), 'Manutenção do ar-condicionado', { delay: 35 }); await h.type(d.getByLabel('Valor total'), '180000', { delay: 50 }); await h.type(d.getByLabel('Vencimento'), h.state.due || '20/11/2026'); await h.spot(d.getByLabel('Valor total')); },
+      { act: async (h) => { const d = h.dlg(); await h.type(d.getByLabel('Descrição'), 'Manutenção do ar-condicionado', { delay: 35 }); await h.type(d.getByLabel('Valor total'), '180000', { delay: 50 }); await h.type(d.getByLabel('Vencimento'), h.state.due || inDays(26).split('-').reverse().join('/')); await h.spot(d.getByLabel('Valor total')); },
         say: ['Escreva a descrição, o valor e o vencimento.'] },
       { act: async (h) => { const d = h.dlg(); const f = d.getByPlaceholder(/Buscar fornecedor/); await h.type(f, 'Pape', { delay: 70 }); await h.sleep(800); await h.click(d.getByRole('option').first(), { wait: 500 }); await pick(d.getByLabel('Categoria'), /Manuten/); await h.spot(d.getByLabel('Categoria')); },
         say: ['Escolha o fornecedor, digitando o nome. Se ele ainda não existe, dá para cadastrar ali mesmo. Depois, a categoria.'] },
@@ -247,9 +250,9 @@ export const LESSONS = [
         say: ['Clique em Lançar. As parcelas aparecem na lista, cada uma com o seu vencimento.'] },
       { tag: 'Filtrar', act: async (h) => { await h.unspot(); await h.top(); await h.click(h.page.getByRole('tab', { name: 'Vencidos' }).or(h.page.getByRole('button', { name: 'Vencidos', exact: true })).first(), { wait: 1200 }); await h.spot(h.page.locator('main table, main ul').first()); },
         say: ['Use as abas para filtrar: abertos, vencidos, pagos. Aqui, os vencidos: o que já passou do dia e ainda não foi pago.'] },
-      { tag: 'Dar baixa', act: async (h) => { await h.unspot(); const row = h.page.locator('main tr').filter({ hasText: 'Conta de energia de outubro' }).first(); await h.click(row.getByRole('button', { name: /Dar baixa/ }), { wait: 1200 }); await pick(h.dlg().getByLabel(/Pago com a conta/), /Banco Exemplo/); await h.spot(h.dlg()); },
+      { tag: 'Dar baixa', act: async (h) => { await h.unspot(); const row = h.page.locator('main tr').filter({ hasText: 'Conta de energia' }).first(); await h.click(row.getByRole('button', { name: /Dar baixa/ }), { wait: 1200 }); await pick(h.dlg().getByLabel(/Pago com a conta/), /Banco Exemplo/); await h.spot(h.dlg()); },
         say: ['Pagou? Abra a conta e clique em dar baixa. Confira a data, o valor, a conta de onde saiu o dinheiro e a forma de pagamento.'] },
-      { act: async (h) => { await h.unspot(); await pick(h.dlg().getByLabel('Forma de pagamento'), /Pix/); await h.click(h.dlg().getByRole('button', { name: 'Confirmar baixa' }), { wait: 1500 }); await h.esc(); await h.spot(h.page.locator('main table').first()); },
+      { act: async (h) => { await h.unspot(); await pick(h.dlg().getByLabel('Forma de pagamento'), /Pix/); await h.click(h.dlg().getByRole('button', { name: 'Confirmar baixa' }), { wait: 1500 }); await h.esc(); await h.spot(h.page.locator('main table, main .card').first()); },
         say: ['Se teve juros, multa ou desconto, informe nos campos. Confirme: a conta sai dos vencidos e o saldo do banco é atualizado.'] },
       { tag: 'Lembre', act: (h) => h.card(slide('Lembre', 'Conta lançada, conta paga', slist(['Novo: descrição, valor, vencimento, fornecedor e categoria.', 'Parcelas: uma conta por mês, cada uma com o valor da parcela.', 'Pagou: dar baixa, com a conta do banco e a forma.']))),
         say: ['Lembre: lance com o fornecedor e a categoria, parcele quando precisar, e dê baixa no dia em que pagar.'] },
@@ -390,7 +393,14 @@ export const LESSONS = [
         say: ['No chat, nunca envie senhas, códigos nem cartões. E o Assistente IA do menu é outro: ele responde sobre os números da sua organização.'] },
     ],
   },
-  // ensaio de exploração (não vira vídeo): uma captura de cada tela
-  { n: 99, file: '99-tour', mod: 'inicio', title: 'Tour', routes: [], desc: 'Exploração', learn: ['a', 'b', 'c'],
-    steps: TOUR.map((r) => ({ act: async (h) => { await h.go(r); await h.sleep(600); }, say: [r] })) },
 ];
+
+LESSONS.push(...NEW_LESSONS);
+
+// Exploração (não vira vídeo): TOUR="/rota1,/rota2" node record.mjs rec 99 --dry → uma captura e os textos de cada tela em out/dry
+if (process.env.TOUR) LESSONS.push({ n: 99, file: '99-tour', mod: MODULES[0].key, title: 'Tour', routes: [], start: '/', desc: 'Exploração', learn: ['a', 'b', 'c'],
+  steps: process.env.TOUR.split(',').map((r, i) => ({ act: async (h) => {
+    await h.go(r); await h.sleep(500);
+    const t = await h.page.evaluate(() => { const v = (s) => [...new Set([...document.querySelectorAll(s)].filter((e) => e.offsetParent).map((e) => (e.getAttribute('aria-label') || e.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 70)).filter(Boolean))]; return { h: v('main h1,main h2,main h3'), b: v('main button,main a'), l: v('main label') }; });
+    fs.appendFileSync('out/tour.txt', `${i} ${r}\n  H ${t.h.join(' | ')}\n  B ${t.b.join(' | ').slice(0, 900)}\n  L ${t.l.join(' | ').slice(0, 500)}\n`);
+  }, say: [r] })) });

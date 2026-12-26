@@ -3,7 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { PERSONAL_TABS } from '../lib/personalTabs';
 import IncomeTax from './personal/IncomeTax';
 import {
-  PiggyBank, Plus, Wallet, ArrowLeftRight, Target, Repeat, Users2,
+  PiggyBank, Plus, Wallet, ArrowLeftRight, ListOrdered, Target, Repeat, Users2,
   Trash2, Pencil, Check, X, LogOut, Mail, TrendingUp, TrendingDown, PieChart, Upload, Loader2,
 } from 'lucide-react';
 import { api, qs, errorMessage } from '../lib/api';
